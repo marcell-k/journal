@@ -90,32 +90,95 @@ func (m tuiModel) viewInner() string {
 	return body + strings.Repeat("\n", pad) + footer
 }
 
+const (
+	headerProjectMax    = 18 // project name cap in the header
+	progressBarMaxWidth = 24
+)
+
+var barPendingStyle = lipgloss.NewStyle().Foreground(colGold)
+
 func (m tuiModel) headerBar() string {
 	now := time.Now().In(displayLoc)
 
 	if m.openBlock == nil {
-		return dimStyle.Render("○ No open block")
+		// The shortcuts only make sense on the Blocks tab.
+		if m.tab == tabBlocks {
+			return dimStyle.Render("○ no open block  ·  n: start deep  ·  s: log shallow")
+		}
+		return dimStyle.Render("○ no open block")
 	}
 
 	ob := m.openBlock
-	elapsed := now.Sub(ob.startedAt)
-	elapsed = max(elapsed, 0)
-	endsAt := ob.startedAt.Add(time.Duration(blockLenMins) * time.Minute)
+	elapsed := max(now.Sub(ob.startedAt), 0)
+	planned := time.Duration(blockLenMins) * time.Minute
+	endsAt := ob.startedAt.Add(planned)
 	remaining := endsAt.Sub(now)
 
-	elapsedStr := util.FormatDuration(elapsed)
-
-	timerStyle := okStyle
-	statusWord := fmt.Sprintf("ends %s", endsAt.Format("15:04"))
-	if remaining < 0 {
-		timerStyle = errStyle
-		statusWord = fmt.Sprintf("over by %s", util.FormatDuration(remaining))
+	width := m.width
+	if width <= 0 {
+		width = 100
 	}
 
-	return timerStyle.Render(fmt.Sprintf("● Block #%d open (", ob.blockNum)) +
-		projectStyle(ob.project).Bold(true).Render(ob.project) +
-		timerStyle.Render(fmt.Sprintf(") — %s elapsed, %s — %s",
-			elapsedStr, statusWord, ob.outcome))
+	project := truncate(oneLine(ob.project), min(max(width/5, 8), headerProjectMax))
+	head := typeGlyph(ob.blockType) + " " + fmt.Sprintf("#%d", ob.blockNum) + "  " +
+		projectStyle(project).Bold(true).Render(project)
+
+	var tail string
+	if width >= 40 {
+		if ob.blockType == "shallow" {
+			// Shallow blocks have no planned length or end time.
+			tail = "  " + dimStyle.Render(util.FormatDuration(elapsed))
+		} else {
+			meta := dimStyle.Render(fmt.Sprintf("%d/%dm", int(elapsed.Minutes()), blockLenMins))
+			status := dimStyle.Render("ends " + endsAt.Format("15:04"))
+			if remaining < 0 {
+				status = errStyle.Render("over " + util.FormatDuration(remaining))
+			}
+			tail = "  " + meta + "  " + status
+		}
+	}
+
+	// The outcome is the first thing to give up when the line gets tight.
+	if width >= 72 {
+		budget := min(width-lipgloss.Width(head)-lipgloss.Width(tail)-len("  ·  "), 20)
+		if budget >= 8 {
+			tail += "  ·  " + dimStyle.Render(truncate(oneLine(ob.outcome), budget))
+		}
+	}
+
+	// Deep blocks have a planned length; shallow blocks don't.
+	if ob.blockType != "shallow" && width >= 56 {
+		barWidth := min(width-lipgloss.Width(head)-lipgloss.Width(tail)-2, progressBarMaxWidth)
+		if barWidth >= 8 {
+			head += "  " + progressBar(elapsed, planned, barWidth)
+		}
+	}
+
+	return head + tail
+}
+
+// progressBar draws elapsed/planned as a filled bar with a dim track, using
+// the same glyphs as the metrics charts.
+func progressBar(elapsed, planned time.Duration, width int) string {
+	filled := 0
+	if planned > 0 {
+		filled = int(math.Round(float64(elapsed) / float64(planned) * float64(width)))
+	}
+	filled = min(max(filled, 0), width)
+
+	st := okStyle
+	switch {
+	case elapsed > planned:
+		st = errStyle
+	case elapsed >= planned*3/4:
+		st = barPendingStyle
+	}
+	return st.Render(strings.Repeat("■", filled)) + tableBorderStyle.Render(strings.Repeat("·", width-filled))
+}
+
+// oneLine collapses whitespace so multi-line fields fit on the header row.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 func (m tuiModel) helpLine() string {

@@ -390,22 +390,48 @@ func (m tuiModel) viewMetrics() string {
 
 	// ----- focus stats (three columns) -----
 	b.WriteString("\n")
-	b.WriteString(headerStyle.Render("=== Focus (all-time) ==="))
+	totalBlocks := 0
+	for _, s := range m.typeStats {
+		totalBlocks += s.count
+	}
+	b.WriteString(headerStyle.Render(fmt.Sprintf("=== Focus (all-time, %d blocks) ===", totalBlocks)))
+	b.WriteString("\n")
+	b.WriteString(m.typeStatsLines())
 	b.WriteString("\n")
 	if m.focusN == 0 {
-		b.WriteString(dimStyle.Render("No closed blocks yet.\n"))
+		b.WriteString(dimStyle.Render("No focus ratings yet.\n"))
 		return b.String()
 	}
 	col := "      "
 	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top,
 		m.blockPosSection(), col, m.startTimeSection(), col, m.distSection()))
 	b.WriteString("\n\n")
-	b.WriteString(dimStyle.Render(fmt.Sprintf("median %.0f  •  mean %.1f  •  %d blocks", m.focusMedian, m.focusMean, m.focusN)))
-	b.WriteString("    ")
 	b.WriteString(mutedGoodStyle.Render(fmt.Sprintf("best %s %.1f", m.weekdayBest.day, m.weekdayBest.avg)))
 	b.WriteString("  ")
 	b.WriteString(mutedBadStyle.Render(fmt.Sprintf("worst %s %.1f", m.weekdayWorst.day, m.weekdayWorst.avg)))
 	b.WriteString("\n")
+	return b.String()
+}
+
+// typeStatsLines renders the all-time deep/shallow totals and focus stats.
+func (m tuiModel) typeStatsLines() string {
+	var b strings.Builder
+	for _, s := range m.typeStats {
+		name := fmt.Sprintf("%-7s", s.blockType)
+		label := deepTypeStyle.Render(name)
+		if s.blockType == "shallow" {
+			label = shallowTypeStyle.Render(name)
+		}
+		focus := "no focus ratings"
+		if s.focusN > 0 {
+			focus = fmt.Sprintf("focus %.1f mean · %s median", s.focusMean, formatFocus(s.focusMed))
+			if s.focusN > 1 {
+				focus += fmt.Sprintf(" · σ%.1f", s.focusStd)
+			}
+		}
+		fmt.Fprintf(&b, "%s %s %3d blocks  %9s   %s\n",
+			typeGlyph(s.blockType), label, s.count, util.FormatDurationHM(s.total), dimStyle.Render(focus))
+	}
 	return b.String()
 }
 
@@ -568,6 +594,81 @@ func loadFocusDistribution() (hist [5]int, median, mean float64, n int, err erro
 		median = (vals[n/2-1] + vals[n/2]) / 2
 	}
 	return hist, median, mean, n, nil
+}
+
+// loadTypeStats summarises deep vs shallow blocks: count, total time, and
+// focus mean/median/sample standard deviation.
+func loadTypeStats() ([]tuiTypeStat, error) {
+	rows, err := tuiDB.Query(`
+		SELECT block_type, focus_quality,
+		       (julianday(closed_at) - julianday(created_at)) * 24 * 60
+		FROM blocks
+		WHERE closed_at IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	byType := make(map[string]*tuiTypeStat)
+	focusVals := make(map[string][]float64)
+	for rows.Next() {
+		var blockType string
+		var focus sql.NullFloat64
+		var mins sql.NullFloat64
+		if err := rows.Scan(&blockType, &focus, &mins); err != nil {
+			return nil, err
+		}
+		s := byType[blockType]
+		if s == nil {
+			s = &tuiTypeStat{blockType: blockType}
+			byType[blockType] = s
+		}
+		s.count++
+		if mins.Valid && mins.Float64 > 0 {
+			s.total += time.Duration(mins.Float64 * float64(time.Minute))
+		}
+		if focus.Valid {
+			focusVals[blockType] = append(focusVals[blockType], focus.Float64)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	out := make([]tuiTypeStat, 0, 2)
+	for _, blockType := range []string{"deep", "shallow"} {
+		s := byType[blockType]
+		if s == nil {
+			s = &tuiTypeStat{blockType: blockType}
+		}
+		vals := focusVals[blockType]
+		s.focusN = len(vals)
+		if len(vals) > 0 {
+			sum := 0.0
+			for _, v := range vals {
+				sum += v
+			}
+			s.focusMean = sum / float64(len(vals))
+
+			sort.Float64s(vals)
+			n := len(vals)
+			if n%2 == 1 {
+				s.focusMed = vals[n/2]
+			} else {
+				s.focusMed = (vals[n/2-1] + vals[n/2]) / 2
+			}
+			if n > 1 {
+				var ss float64
+				for _, v := range vals {
+					d := v - s.focusMean
+					ss += d * d
+				}
+				s.focusStd = math.Sqrt(ss / float64(n-1)) // sample std
+			}
+		}
+		out = append(out, *s)
+	}
+	return out, nil
 }
 
 func (m tuiModel) submitBlockAppendNote() (tea.Model, tea.Cmd) {

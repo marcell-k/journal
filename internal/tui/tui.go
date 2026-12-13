@@ -132,6 +132,7 @@ type openBlockInfo struct {
 	blockNum  int
 	outcome   string
 	project   string
+	blockType string
 	startedAt time.Time
 }
 
@@ -214,6 +215,16 @@ type tuiMetric struct {
 	project  string
 	count    int
 	avgFocus float64
+}
+
+type tuiTypeStat struct {
+	blockType string
+	count     int
+	total     time.Duration
+	focusN    int
+	focusMean float64
+	focusMed  float64
+	focusStd  float64
 }
 
 type tuiProject struct {

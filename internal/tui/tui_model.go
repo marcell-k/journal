@@ -33,6 +33,7 @@ type tuiModel struct {
 	focusMedian               float64
 	focusMean                 float64
 	focusN                    int
+	typeStats                 []tuiTypeStat
 
 	projects   []tuiProject
 	projectCur int
@@ -161,6 +162,12 @@ func (m *tuiModel) reload() error {
 	}
 	m.focusHist, m.focusMedian, m.focusMean, m.focusN = hist, median, mean, n
 
+	typeStats, err := loadTypeStats()
+	if err != nil {
+		return err
+	}
+	m.typeStats = typeStats
+
 	projects, err := loadTUIProjects()
 	if err != nil {
 		return err
@@ -186,11 +193,11 @@ func loadOpenBlock() (*openBlockInfo, error) {
 	var project sql.NullString
 	var createdAt string
 	err := tuiDB.QueryRow(`
-		SELECT b.block_num, b.outcome, p.name, b.created_at
+		SELECT b.block_num, b.outcome, p.name, b.block_type, b.created_at
 		FROM blocks b LEFT JOIN projects p ON p.id = b.project_id
 		WHERE b.closed_at IS NULL
 		ORDER BY b.id DESC LIMIT 1`,
-	).Scan(&ob.blockNum, &ob.outcome, &project, &createdAt)
+	).Scan(&ob.blockNum, &ob.outcome, &project, &ob.blockType, &createdAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
