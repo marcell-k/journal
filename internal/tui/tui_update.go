@@ -428,7 +428,7 @@ func nextProjectFilter(cur string, projects []tuiProject) string {
 }
 
 func valOrEmpty(s string) string {
-	if s == "-" {
+	if s == "-" || s == emptyCell {
 		return ""
 	}
 	return s

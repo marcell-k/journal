@@ -59,9 +59,7 @@ const (
 	colBlue = lipgloss.Color("#8ba4b0") // secondary: banners, sub-headers, trends, deep blocks
 
 	// text and lines
-	colText   = lipgloss.Color("#c9c9c1")
 	colMuted  = lipgloss.Color("#a6a69c") // dim text, inactive tabs
-	colFaint  = lipgloss.Color("#6b6b64")
 	colBorder = lipgloss.Color("#4a4a45")
 
 	// status (bright)
@@ -89,7 +87,6 @@ var (
 	focusHighStyle   = lipgloss.NewStyle().Padding(0, 1).Foreground(colGreen)
 	focusMidStyle    = lipgloss.NewStyle().Padding(0, 1).Foreground(colGold)
 	focusLowStyle    = lipgloss.NewStyle().Padding(0, 1).Foreground(colRed)
-	nextStepStyle    = lipgloss.NewStyle().Italic(true).Foreground(colFaint)
 
 	deepTypeStyle    = lipgloss.NewStyle().Foreground(colBlue)
 	shallowTypeStyle = lipgloss.NewStyle().Foreground(colGold)
@@ -110,7 +107,7 @@ var projectPalette = []lipgloss.Color{
 }
 
 func projectStyle(name string) lipgloss.Style {
-	if name == "" || name == "-" {
+	if name == "" || name == "-" || name == emptyCell {
 		return dimStyle
 	}
 	h := fnv.New32a()
@@ -136,10 +133,7 @@ type openBlockInfo struct {
 	startedAt time.Time
 }
 
-var (
-	headerBarStyle = lipgloss.NewStyle().Bold(true).Foreground(colText).MarginBottom(1)
-	blockLenMins   = 90
-)
+var blockLenMins = 90
 var displayLoc = func() *time.Location {
 	loc, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {

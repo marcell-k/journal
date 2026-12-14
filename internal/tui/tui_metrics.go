@@ -62,33 +62,6 @@ func loadTUICorrelation() (tuiCorrelation, error) {
 	return c, nil
 }
 
-func rValueStr(r float64) string {
-	return fmt.Sprintf("r=%5.2f", r)
-}
-
-func rStyle(r float64) lipgloss.Style {
-	abs := math.Abs(r)
-	switch {
-	case abs > 0.6:
-		return focusHighStyle.Padding(0, 1)
-	case abs >= 0.3:
-		return focusMidStyle.Padding(0, 1)
-	default:
-		return dimStyle.Padding(0, 1)
-	}
-}
-func rLine(r float64) string {
-	abs := math.Abs(r)
-	style := dimStyle
-	switch {
-	case abs > 0.6:
-		style = focusHighStyle
-	case abs >= 0.3:
-		style = focusMidStyle
-	}
-	return style.Render(fmt.Sprintf("r=%5.2f  %-10s", r, scaledBar(abs, 1.0, 10)))
-}
-
 type tuiWeeklyTrend struct {
 	sleepHours []float64
 	sleepHas   []bool
@@ -170,9 +143,7 @@ func normalizeDate(raw string) string {
 	return raw
 }
 
-var sparkChars = []rune{'▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'}
-
-// sparkline renders one glyph per day; days with no data show '·'.
+// toPlotSeries turns missing samples into NaN so the plot skips them.
 func toPlotSeries(values []float64, has []bool) []float64 {
 	out := make([]float64, len(values))
 	for i, v := range values {
@@ -279,7 +250,7 @@ func (m tuiModel) blockPosSection() string {
 	b.WriteString("\n")
 	for n := 1; n <= slots; n++ {
 		s, ok := byNum[n]
-		avg, avgStr, st := 0.0, "-", dimStyle
+		avg, avgStr, st := 0.0, emptyCell, dimStyle
 		if ok {
 			avg = s.avg
 			avgStr = fmt.Sprintf("%.1f", s.avg)
@@ -296,7 +267,7 @@ func (m tuiModel) startTimeSection() string {
 	b.WriteString(subHeaderStyle.Render("By start time"))
 	b.WriteString("\n")
 	for _, s := range m.startTimeStats {
-		avg, avgStr, st := 0.0, "-", dimStyle
+		avg, avgStr, st := 0.0, emptyCell, dimStyle
 		if s.count > 0 {
 			avg = s.sum / float64(s.count)
 			avgStr = fmt.Sprintf("%.1f", avg)
@@ -329,7 +300,7 @@ func (m tuiModel) viewMetrics() string {
 	var b strings.Builder
 
 	// ----- weekly trend -----
-	b.WriteString(headerStyle.Render("=== Weekly trend ==="))
+	b.WriteString(sectionHeader("Weekly trend"))
 	b.WriteString("\n")
 	// Each plot is ~8 label columns + 2 columns per day. Side by side if it fits.
 	sideBySide := m.width >= 2*(trendDaysToShow*2+8)+4
@@ -349,7 +320,7 @@ func (m tuiModel) viewMetrics() string {
 	b.WriteString("\n\n")
 
 	// ----- blocks by project -----
-	b.WriteString(headerStyle.Render("=== Blocks by project (this week) ==="))
+	b.WriteString(sectionHeader("Blocks by project (this week)"))
 	b.WriteString("\n")
 	if len(m.metrics) == 0 {
 		b.WriteString(dimStyle.Render("No blocks logged this week."))
@@ -371,7 +342,7 @@ func (m tuiModel) viewMetrics() string {
 
 	// ----- correlation -----
 	b.WriteString("\n")
-	b.WriteString(headerStyle.Render("=== Correlation (all-time, paired days) ==="))
+	b.WriteString(sectionHeader("Correlation (all-time, paired days)"))
 	b.WriteString("\n")
 	if m.correlation.pairedDays < 3 {
 		b.WriteString(dimStyle.Render(fmt.Sprintf("Only %d paired days found. Need at least 3 (ideally 14+).\n", m.correlation.pairedDays)))
@@ -394,7 +365,7 @@ func (m tuiModel) viewMetrics() string {
 	for _, s := range m.typeStats {
 		totalBlocks += s.count
 	}
-	b.WriteString(headerStyle.Render(fmt.Sprintf("=== Focus (all-time, %d blocks) ===", totalBlocks)))
+	b.WriteString(sectionHeader(fmt.Sprintf("Focus (all-time, %d blocks)", totalBlocks)))
 	b.WriteString("\n")
 	b.WriteString(m.typeStatsLines())
 	b.WriteString("\n")
@@ -451,23 +422,17 @@ func weekGoalStats(w goalsWeek) (done, total int) {
 const completionBarWidth = 5
 
 func completionBar(done, total int) string {
-	filled := int(math.Round(float64(done) / float64(total) * float64(completionBarWidth)))
-	filled = min(filled, completionBarWidth)
-	bar := strings.Repeat("■", filled) + strings.Repeat(".", completionBarWidth-filled)
-
+	st := dimStyle
+	if total > 0 {
+		st = mutedMidStyle
+		if done >= total {
+			st = mutedGoodStyle
+		}
+	}
+	bar := barTrack(float64(done), float64(total), completionBarWidth, st)
 	return fmt.Sprintf("%s %d/%d done", bar, done, total)
 }
 
-func statusStyle(status string) lipgloss.Style {
-	switch status {
-	case "OPEN":
-		return okStyle
-	case "CLOSED", "DONE":
-		return dimStyle
-	default:
-		return tableCellStyle
-	}
-}
 func loadGoalWeeks(currentWeekStart string, count int) ([]goalsWeek, error) {
 	firstStart, err := firstWeekStart()
 
@@ -699,19 +664,6 @@ func (m tuiModel) submitBlockAppendNote() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// scaledBar renders a bar of up to maxWidth chars for value out of max.
-func scaledBar(value, max float64, maxWidth int) string {
-	if max <= 0 {
-		return ""
-	}
-	w := int(math.Round(value / max * float64(maxWidth)))
-	w = min(w, maxWidth)
-	if w < 0 {
-		w = 0
-	}
-	return strings.Repeat("■", w)
-}
-
 type tuiStartTimeStat struct {
 	label string
 	sum   float64
@@ -789,7 +741,7 @@ func (m tuiModel) viewBlockDetail() string {
 	b.WriteString("\n")
 
 	row := func(label, val string) {
-		fmt.Fprintf(&b, "%-16s %s\n", label+":", val)
+		fmt.Fprintf(&b, "%-16s %s\n", label+":", emptyOr(val))
 	}
 
 	row("Project", d.project)
@@ -800,7 +752,7 @@ func (m tuiModel) viewBlockDetail() string {
 	row("Not done", d.notDoneNotes)
 	row("Next step", d.nextStep)
 	row("Files/links", d.filesLinks)
-	focus := "-"
+	focus := emptyCell
 	if d.focus != nil {
 		focus = strconv.FormatFloat(*d.focus, 'f', 1, 64)
 	}

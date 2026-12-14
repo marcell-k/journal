@@ -160,12 +160,6 @@ func (m tuiModel) headerBar() string {
 // progressBar draws elapsed/planned as a filled bar with a dim track, using
 // the same glyphs as the metrics charts.
 func progressBar(elapsed, planned time.Duration, width int) string {
-	filled := 0
-	if planned > 0 {
-		filled = int(math.Round(float64(elapsed) / float64(planned) * float64(width)))
-	}
-	filled = min(max(filled, 0), width)
-
 	st := okStyle
 	switch {
 	case elapsed > planned:
@@ -173,7 +167,7 @@ func progressBar(elapsed, planned time.Duration, width int) string {
 	case elapsed >= planned*3/4:
 		st = barPendingStyle
 	}
-	return st.Render(strings.Repeat("■", filled)) + tableBorderStyle.Render(strings.Repeat("·", width-filled))
+	return barTrack(float64(elapsed), float64(planned), width, st)
 }
 
 // oneLine collapses whitespace so multi-line fields fit on the header row.
@@ -227,7 +221,23 @@ const clampColWidth = 15
 
 var outcomeColWidth = 25 // int(float64(clampColWidth) * 1.2)
 
-const sleepNoteColWidth = 30
+const (
+	sleepNoteColWidth = 22
+	sleepWaterMax     = 3.5
+	sleepWaterBarW    = 7 // each cell is 0.5 L
+)
+
+// waterBar renders a day's water intake as a mini histogram. Colors follow the
+// Metrics distribution scale (red -> gold -> green); values above the 3.5 L
+// scale fill the bar and get a blue up arrow instead of overflowing.
+func waterBar(value float64) string {
+	label := fmt.Sprintf("%.1f", value)
+	if value > sleepWaterMax {
+		label += " " + trendStyle.Render("↑")
+	}
+	st := mutedFocus(value / sleepWaterMax * 10)
+	return barTrack(value, sleepWaterMax, sleepWaterBarW, st) + " " + label
+}
 
 func dateOnly(s string) string {
 	if len(s) >= 10 {
@@ -248,53 +258,51 @@ func (m tuiModel) viewBlocks() string {
 		return b.String()
 	}
 
-	t := table.New().
-		Border(lipgloss.RoundedBorder()).
-		BorderStyle(tableBorderStyle).
-		Headers(fmt.Sprintf("  %-10s %2s", "Date", "#"), "Start", "Type", "Project", "Length", "Focus", "Outcome").
-		StyleFunc(func(row, col int) lipgloss.Style {
-			if row == table.HeaderRow {
-				if col == 4 || col == 5 { // Length, Focus
-					return tableHeaderStyle.Align(lipgloss.Right)
-				}
-				return tableHeaderStyle
-			}
-			blk := m.blocks[row]
-			selected := row == m.blockCur
+	t := newDataTable(
+		fmt.Sprintf("  %-10s %2s", "Date", "#"),
+		"Start", "Type", "Project", "Length", "Focus", "Outcome",
+	).StyleFunc(func(row, col int) lipgloss.Style {
+		if row == table.HeaderRow {
 			switch col {
 			case 2: // Type
-				if selected {
-					return rowSelectedStyle.Align(lipgloss.Center)
-				}
-				return tableCellStyle.Align(lipgloss.Center)
-			case 3: // Project
-				if selected {
-					return rowSelectedStyle
-				}
-				return projectStyle(blk.project).Padding(0, 1)
-			case 4: // Length
-				if selected {
-					return rowSelectedStyle.Align(lipgloss.Right)
-				}
-				if !blk.closed { // open block: green length replaces the Status column
-					return okStyle.Padding(0, 1).Align(lipgloss.Right)
-				}
-				return tableCellStyle.Align(lipgloss.Right)
-			case 5: // Focus
-				if selected {
-					return rowSelectedStyle.Align(lipgloss.Right)
-				}
-				if blk.focus != nil {
-					return focusStyle(*blk.focus).Align(lipgloss.Right)
-				}
-				return tableCellStyle.Align(lipgloss.Right)
-			default:
-				if selected {
-					return rowSelectedStyle
-				}
-				return tableCellStyle
+				return tableHeaderStyle.Align(lipgloss.Center)
+			case 4, 5: // Length, Focus
+				return numericHeaderStyle()
 			}
-		})
+			return tableHeaderStyle
+		}
+		blk := m.blocks[row]
+		selected := row == m.blockCur
+		switch col {
+		case 2: // Type
+			if selected {
+				return rowSelectedStyle.Align(lipgloss.Center)
+			}
+			return tableCellStyle.Align(lipgloss.Center)
+		case 3: // Project
+			if selected {
+				return rowSelectedStyle
+			}
+			return projectStyle(blk.project).Padding(0, 1)
+		case 4: // Length
+			base := tableCellStyle
+			if !blk.closed { // open block: green length replaces the Status column
+				base = okStyle.Padding(0, 1)
+			}
+			return numericCellStyle(selected, base)
+		case 5: // Focus
+			base := tableCellStyle
+			if blk.focus != nil {
+				base = focusStyle(*blk.focus)
+			}
+			return numericCellStyle(selected, base)
+		default:
+			if selected {
+				return rowSelectedStyle
+			}
+			return tableCellStyle
+		}
+	})
 
 	for i, blk := range m.blocks {
 		marker := " "
@@ -307,16 +315,24 @@ func (m tuiModel) viewBlocks() string {
 			d = ""
 		}
 		dateNum := fmt.Sprintf("%s %-10s %2d", marker, d, blk.blockNum)
-		focus := "-"
+		focus := emptyCell
 		if blk.focus != nil {
 			focus = formatFocus(*blk.focus)
 		}
 		// Open blocks: compute the length now, so the 5s tick keeps it live.
-		length := blk.length
+		length := emptyOr(blk.length)
 		if !blk.closed {
 			length = util.FormatDurationHM(time.Since(blk.startedAt))
 		}
-		t.Row(dateNum, blk.startedAt.Format("15:04"), typeGlyph(blk.blockType), truncate(blk.project, clampColWidth), truncate(length, clampColWidth), truncate(focus, clampColWidth), truncate(blk.outcome, outcomeColWidth))
+		t.Row(
+			dateNum,
+			blk.startedAt.Format("15:04"),
+			typeGlyph(blk.blockType),
+			emptyOr(truncate(blk.project, clampColWidth)),
+			emptyOr(truncate(length, clampColWidth)),
+			truncate(focus, clampColWidth),
+			emptyOr(truncate(blk.outcome, outcomeColWidth)),
+		)
 	}
 
 	b.WriteString(t.Render())
@@ -351,7 +367,7 @@ func (m tuiModel) blocksFooter() string {
 			focusN++
 		}
 	}
-	avg := "-"
+	avg := emptyCell
 	if focusN > 0 {
 		avg = fmt.Sprintf("%.1f", focusSum/float64(focusN))
 	}
@@ -397,8 +413,8 @@ func (m tuiModel) viewGoals() string {
 			marker = cursorStyle.Render("> ")
 		}
 		done, total := weekGoalStats(w)
-		fmt.Fprintf(&b, "%s%s Week %s – %s  #%d   %s\n",
-			marker, arrow, w.weekStart, w.weekEnd, w.num, completionBar(done, total))
+		weekTitle := subHeaderStyle.Render(fmt.Sprintf("Week %s – %s  #%d", w.weekStart, w.weekEnd, w.num))
+		fmt.Fprintf(&b, "%s%s %s   %s\n", marker, arrow, weekTitle, completionBar(done, total))
 
 		if wi != m.goalWeekExpanded {
 			continue
@@ -455,30 +471,32 @@ func (m tuiModel) viewSleep() string {
 
 	rows, curRow := m.sleepRows()
 
-	t := table.New().
-		Border(lipgloss.RoundedBorder()).
-		BorderStyle(tableBorderStyle).
-		Headers("  Date", "Sleep", "Quality", "Feel", "Water", "Notes").
+	t := newDataTable("  Date", "Sleep (h)", "Quality", "Feel", "Water (L)", "Notes").
 		StyleFunc(func(row, col int) lipgloss.Style {
 			if row == table.HeaderRow {
+				if col >= 1 && col <= 3 { // Sleep, Quality, Feel
+					return numericHeaderStyle()
+				}
 				return tableHeaderStyle
 			}
 			s := rows[row]
 			if s.missing {
-				return dimStyle.Padding(0, 1)
+				base := dimStyle.Padding(0, 1)
+				if col >= 1 && col <= 3 { // Sleep, Quality, Feel
+					return base.Align(lipgloss.Right)
+				}
+				return base
 			}
 			selected := row == curRow
 			switch col {
+			case 1: // Sleep
+				return numericCellStyle(selected, tableCellStyle)
 			case 2: // Quality
-				if selected {
-					return rowSelectedStyle
-				}
-				return focusStyle(s.quality)
+				return numericCellStyle(selected, focusStyle(s.quality))
 			case 3: // Feel
-				if selected {
-					return rowSelectedStyle
-				}
-				return focusStyle(s.feel)
+				return numericCellStyle(selected, focusStyle(s.feel))
+			case 4: // Water, already colored by the bar renderer
+				return tableCellStyle
 			default:
 				if selected {
 					return rowSelectedStyle
@@ -497,27 +515,34 @@ func (m tuiModel) viewSleep() string {
 		}
 		dateCell := fmt.Sprintf("%s %s %s", marker, s.date, s.weekday)
 		if s.missing {
-			t.Row(dateCell, "-", "-", "-", "-", "-")
+			t.Row(dateCell, emptyCell, emptyCell, emptyCell, emptyCell, emptyCell)
 			continue
 		}
-		waterStr := "-"
+		waterStr := emptyCell
 		if s.hasWater {
-			waterStr = fmt.Sprintf("%.1fL", s.water)
+			waterStr = waterBar(s.water)
 			sumWater += s.water
 			waterN++
 		}
-		notesStr := "-"
+		notesStr := emptyCell
 		if note := oneLine(s.notes); note != "" {
 			notesStr = truncate(note, sleepNoteColWidth)
 		}
-		t.Row(dateCell, fmt.Sprintf("%.1fh", s.hours), strconv.FormatFloat(s.quality, 'f', 1, 64), strconv.FormatFloat(s.feel, 'f', 1, 64), waterStr, notesStr)
+		t.Row(
+			dateCell,
+			fmt.Sprintf("%.1f", s.hours),
+			strconv.FormatFloat(s.quality, 'f', 1, 64),
+			strconv.FormatFloat(s.feel, 'f', 1, 64),
+			waterStr,
+			notesStr,
+		)
 
 		sumHours += s.hours
 		sumQuality += s.quality
 		sumFeel += s.feel
 	}
 	n := float64(len(m.sleep))
-	avgWaterStr := "-"
+	avgWaterStr := emptyCell
 	if waterN > 0 {
 		avgWaterStr = fmt.Sprintf("%.1fL", sumWater/float64(waterN))
 	}
@@ -567,11 +592,11 @@ func (m tuiModel) sleepRows() (rows []tuiSleep, curRow int) {
 
 func (m tuiModel) viewProjects() string {
 	if len(m.projects) == 0 {
-		return headerStyle.Render("=== Projects ===") + "\n" + dimStyle.Render("No projects yet — press n to add one.")
+		return sectionHeader("Projects") + "\n" + dimStyle.Render("No projects yet — press n to add one.")
 	}
 
 	var b strings.Builder
-	b.WriteString(headerStyle.Render("=== Projects ==="))
+	b.WriteString(sectionHeader("Projects"))
 	b.WriteString("\n")
 
 	for i, p := range m.projects {
@@ -579,7 +604,7 @@ func (m tuiModel) viewProjects() string {
 		if hasNotes(p.id) {
 			marker = "●"
 		}
-		line := fmt.Sprintf("%s %d) %s", marker, p.id, p.name)
+		line := fmt.Sprintf("%s %2d) %s", marker, p.id, p.name)
 		if i == m.projectCur {
 			b.WriteString(cursorStyle.Render("> " + line))
 		} else {
@@ -590,7 +615,7 @@ func (m tuiModel) viewProjects() string {
 	}
 	sel := m.projects[m.projectCur]
 	b.WriteString("\n")
-	b.WriteString(headerStyle.Render(fmt.Sprintf("=== Notes: %s ===", sel.name)))
+	b.WriteString(sectionHeader(fmt.Sprintf("Notes: %s", sel.name)))
 	b.WriteString("\n")
 	if notes, ok := readNotes(sel.id, notePreviewLines); ok {
 		b.WriteString(notes)
@@ -644,7 +669,7 @@ func (m tuiModel) viewForm() string {
 
 func (m tuiModel) viewStartProject() string {
 	var b strings.Builder
-	b.WriteString(headerStyle.Render("=== New block: pick a project ==="))
+	b.WriteString(sectionHeader("New block: pick a project"))
 	b.WriteString("\n")
 
 	maxNameLen := 0
