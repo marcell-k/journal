@@ -2,8 +2,10 @@ package tui
 
 import (
 	"database/sql"
-	"github.com/marcell-k/journal-tui/internal/util"
+	"strings"
 	"time"
+
+	"github.com/marcell-k/journal-tui/internal/util"
 )
 
 type tuiModel struct {
@@ -188,6 +190,37 @@ func (m *tuiModel) reload() error {
 	return nil
 }
 
+// previousBlockHint returns a short grey hint describing what happened in the
+// most recently closed block of the given project: its outcome plus done notes,
+// falling back to its next step when those are empty. Returns "" when the
+// project has no closed blocks yet.
+func previousBlockHint(projectID int) string {
+	var outcome, done, next sql.NullString
+	err := tuiDB.QueryRow(`
+		SELECT outcome, done_notes, next_step FROM blocks
+		WHERE project_id = ? AND closed_at IS NOT NULL
+		ORDER BY closed_at DESC, id DESC LIMIT 1`, projectID,
+	).Scan(&outcome, &done, &next)
+	if err != nil {
+		return ""
+	}
+
+	var parts []string
+	if s := oneLine(outcome.String); s != "" {
+		parts = append(parts, s)
+	}
+	if s := oneLine(done.String); s != "" {
+		parts = append(parts, "done: "+s)
+	}
+	if len(parts) > 0 {
+		return "↳ prev: " + strings.Join(parts, " · ")
+	}
+	if s := oneLine(next.String); s != "" {
+		return "↳ next step: " + s
+	}
+	return ""
+}
+
 func loadOpenBlock() (*openBlockInfo, error) {
 	var ob openBlockInfo
 	var project sql.NullString
@@ -338,7 +371,7 @@ func loadGoalWeek(weekStart string, num int) (goalsWeek, error) {
 
 func loadTUISleep(weekStart string) ([]tuiSleep, error) {
 	rows, err := tuiDB.Query(
-		`SELECT date, sleep_hours, sleep_quality, feel, water_intake FROM daily_checkin WHERE date >= ? ORDER BY date DESC`,
+		`SELECT date, sleep_hours, sleep_quality, feel, water_intake, notes FROM daily_checkin WHERE date >= ? ORDER BY date DESC`,
 		weekStart,
 	)
 	if err != nil {
@@ -351,13 +384,17 @@ func loadTUISleep(weekStart string) ([]tuiSleep, error) {
 		var s tuiSleep
 		var rawDate string
 		var water sql.NullFloat64
-		if err := rows.Scan(&rawDate, &s.hours, &s.quality, &s.feel, &water); err != nil {
+		var notes sql.NullString
+		if err := rows.Scan(&rawDate, &s.hours, &s.quality, &s.feel, &water, &notes); err != nil {
 
 			return nil, err
 		}
 		if water.Valid {
 			s.water = water.Float64
 			s.hasWater = true
+		}
+		if notes.Valid {
+			s.notes = notes.String
 		}
 		day := rawDate
 		if t, err := time.Parse(time.RFC3339, rawDate); err == nil {

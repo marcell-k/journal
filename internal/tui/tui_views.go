@@ -184,7 +184,11 @@ func oneLine(s string) string {
 func (m tuiModel) helpLine() string {
 	switch m.mode {
 	case "form":
-		return "tab/↓: next field  •  shift+tab/↑: prev field  •  enter (last field): save  •  esc: cancel"
+		help := "tab/↓: next field  •  shift+tab/↑: prev field  •  enter (last field): save  •  esc: cancel"
+		if m.f.waterField >= 0 && m.f.field == m.f.waterField {
+			help += "  •  h/l: -0.5/+0.5 L"
+		}
+		return help
 	case "confirm_delete":
 		return "y/enter: confirm delete  •  n/esc: cancel"
 	case "start_project":
@@ -222,6 +226,8 @@ func focusStyle(n float64) lipgloss.Style {
 const clampColWidth = 15
 
 var outcomeColWidth = 25 // int(float64(clampColWidth) * 1.2)
+
+const sleepNoteColWidth = 30
 
 func dateOnly(s string) string {
 	if len(s) >= 10 {
@@ -452,7 +458,7 @@ func (m tuiModel) viewSleep() string {
 	t := table.New().
 		Border(lipgloss.RoundedBorder()).
 		BorderStyle(tableBorderStyle).
-		Headers("  Date", "Sleep", "Quality", "Feel", "Water").
+		Headers("  Date", "Sleep", "Quality", "Feel", "Water", "Notes").
 		StyleFunc(func(row, col int) lipgloss.Style {
 			if row == table.HeaderRow {
 				return tableHeaderStyle
@@ -491,7 +497,7 @@ func (m tuiModel) viewSleep() string {
 		}
 		dateCell := fmt.Sprintf("%s %s %s", marker, s.date, s.weekday)
 		if s.missing {
-			t.Row(dateCell, "-", "-", "-", "-")
+			t.Row(dateCell, "-", "-", "-", "-", "-")
 			continue
 		}
 		waterStr := "-"
@@ -500,7 +506,11 @@ func (m tuiModel) viewSleep() string {
 			sumWater += s.water
 			waterN++
 		}
-		t.Row(dateCell, fmt.Sprintf("%.1fh", s.hours), strconv.FormatFloat(s.quality, 'f', 1, 64), strconv.FormatFloat(s.feel, 'f', 1, 64), waterStr)
+		notesStr := "-"
+		if note := oneLine(s.notes); note != "" {
+			notesStr = truncate(note, sleepNoteColWidth)
+		}
+		t.Row(dateCell, fmt.Sprintf("%.1fh", s.hours), strconv.FormatFloat(s.quality, 'f', 1, 64), strconv.FormatFloat(s.feel, 'f', 1, 64), waterStr, notesStr)
 
 		sumHours += s.hours
 		sumQuality += s.quality
@@ -610,6 +620,19 @@ func (m tuiModel) viewForm() string {
 		}
 		val := strings.ReplaceAll(m.f.values[i], "\n", dimStyle.Render("")+"\n"+strings.Repeat(" ", labelWidth+3))
 		fmt.Fprintf(&b, "%s%-*s %s\n", marker, labelWidth+1, label+":", val)
+		if i < len(m.f.hints) && m.f.hints[i] != "" {
+			budget := 100
+			if m.width > 0 {
+				if w := m.width - (labelWidth + 5); w < budget {
+					budget = w
+				}
+			}
+			if budget < 20 {
+				budget = 20
+			}
+			hint := truncate(oneLine(m.f.hints[i]), budget)
+			fmt.Fprintf(&b, "%s%s\n", strings.Repeat(" ", labelWidth+4), dimStyle.Render(hint))
+		}
 	}
 	if m.f.errMsg != "" {
 		b.WriteString("\n")

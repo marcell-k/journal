@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/charmbracelet/bubbletea"
 	"github.com/marcell-k/journal-tui/internal/util"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -259,6 +260,7 @@ func (m tuiModel) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				strconv.FormatFloat(s.quality, 'f', -1, 64),
 				strconv.FormatFloat(s.feel, 'f', -1, 64),
 				s.date,
+				s.notes,
 			})
 		case tabProjects:
 			if len(m.projects) == 0 {
@@ -432,6 +434,19 @@ func valOrEmpty(s string) string {
 	return s
 }
 
+// stepWater adjusts the typed water value by delta liters, keeping the result
+// within 0-10 and rounded to one decimal place. Empty or unparseable input is
+// treated as zero so a single h/l press still produces a sensible value.
+func stepWater(raw string, delta float64) string {
+	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		v = 0
+	}
+	v = math.Round((v+delta)*10) / 10
+	v = min(max(v, 0), 10)
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
 // blockHoursString renders a closed block's length in hours, rounded to one
 // decimal, so it can be shown in and overwritten from the update form.
 func blockHoursString(d tuiBlockDetail) string {
@@ -539,6 +554,8 @@ func (m tuiModel) updateStartProject(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		} else {
 			m.formPurpose = "block_start"
 			m.f = newForm(fmt.Sprintf("New block — %s", p.name), blockStartFieldLabels, nil)
+			m.f.hints = make([]string, len(blockStartFieldLabels))
+			m.f.hints[0] = previousBlockHint(p.id)
 		}
 		m.f.ctxID = p.id
 		return m, nil
@@ -708,8 +725,8 @@ func (m tuiModel) submitBlockUpdate() (tea.Model, tea.Cmd) {
 	filesLinks := strings.TrimSpace(m.f.values[5])
 	hoursRaw := strings.TrimSpace(m.f.values[6])
 
-	if outcome == "" || contextReload == "" {
-		m.f.errMsg = "Outcome, context reload can't be blank."
+	if outcome == "" {
+		m.f.errMsg = "Outcome can't be blank."
 		return m, nil
 	}
 
@@ -873,15 +890,16 @@ func (m tuiModel) submitGoalEdit() (tea.Model, tea.Cmd) {
 }
 
 func (m tuiModel) submitSleepSave() (tea.Model, tea.Cmd) {
-	hi, qi, fi, wi, di := 0, 1, 2, 3, 4
+	hi, qi, fi, wi, di, ni := 0, 1, 2, 3, 4, 5
 	if m.formPurpose == "sleep_update" {
-		wi, hi, qi, fi, di = 0, 1, 2, 3, 4
+		wi, hi, qi, fi, di, ni = 0, 1, 2, 3, 4, 5
 	}
 	hoursRaw := strings.TrimSpace(m.f.values[hi])
 	qualityRaw := strings.TrimSpace(m.f.values[qi])
 	feelRaw := strings.TrimSpace(m.f.values[fi])
 	waterRaw := strings.TrimSpace(m.f.values[wi])
 	dayRaw := strings.TrimSpace(m.f.values[di])
+	notes := strings.TrimSpace(m.f.values[ni])
 
 	day := time.Now().In(displayLoc).Format("2006-01-02")
 	if dayRaw != "" {
@@ -923,9 +941,10 @@ func (m tuiModel) submitSleepSave() (tea.Model, tea.Cmd) {
 		 ON CONFLICT(date) DO UPDATE SET
 			sleep_hours = excluded.sleep_hours,
 			sleep_quality = excluded.sleep_quality,
-feel = excluded.feel,
-			water_intake = excluded.water_intake`,
-		day, hours, quality, feel, water, "",
+			feel = excluded.feel,
+			water_intake = excluded.water_intake,
+			notes = excluded.notes`,
+		day, hours, quality, feel, water, notes,
 	)
 	if err != nil {
 		m.err = err

@@ -207,6 +207,7 @@ type tuiSleep struct {
 	hours         float64
 	quality, feel float64
 	water         float64
+	notes         string
 	hasWater      bool
 	missing       bool // placeholder for a day with no check-in (view only)
 }
@@ -238,8 +239,11 @@ type form struct {
 	title  string
 	labels []string
 	values []string
+	hints  []string // optional grey hint rendered under the matching field
 	field  int
 	errMsg string
+
+	waterField int // index of the Water (L) field; -1 when the form has none
 
 	ctxID     int    // e.g. block id, goal id, project id being edited
 	ctxLabel  string // e.g. the project's old name, for a friendly status message
@@ -251,10 +255,29 @@ func newForm(title string, labels []string, values []string) form {
 	if values == nil {
 		values = make([]string, len(labels))
 	}
-	return form{title: title, labels: labels, values: values}
+	f := form{title: title, labels: labels, values: values, waterField: -1}
+	for i, label := range labels {
+		if label == "Water (L)" {
+			f.waterField = i
+			break
+		}
+	}
+	return f
 }
 
 func (f *form) handleKey(msg tea.KeyMsg) (submitted bool) {
+	// h/l step the water value while leaving normal typing untouched.
+	if f.field == f.waterField && f.waterField >= 0 {
+		switch msg.String() {
+		case "h":
+			f.values[f.field] = stepWater(f.values[f.field], -0.5)
+			return false
+		case "l":
+			f.values[f.field] = stepWater(f.values[f.field], 0.5)
+			return false
+		}
+	}
+
 	switch msg.String() {
 	case "backspace":
 		if s := f.values[f.field]; len(s) > 0 {
@@ -296,8 +319,8 @@ var (
 	blockStartFieldLabels    = []string{"Outcome", "Context reload"}
 	blockLogFieldLabels      = []string{"Outcome", "Description", "Hours"}
 	shallowUpdateFieldLabels = []string{"Outcome", "Description", "Hours"}
-	sleepFieldLabels         = []string{"Hours", "Quality (1-10)", "Feel (1-10)", "Water (L)", "Day"}
-	sleepUpdateFieldLabels   = []string{"Water (L)", "Hours", "Quality (1-10)", "Feel (1-10)", "Day"}
+	sleepFieldLabels         = []string{"Hours", "Quality (1-10)", "Feel (1-10)", "Water (L)", "Day", "Notes"}
+	sleepUpdateFieldLabels   = []string{"Water (L)", "Hours", "Quality (1-10)", "Feel (1-10)", "Day", "Notes"}
 	goalAddFieldLabels       = []string{"Goal", "Day"}
 	goalEditFieldLabels      = []string{"Goal"}
 	projectAddFieldLabels    = []string{"Name"}
