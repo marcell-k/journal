@@ -238,6 +238,7 @@ type form struct {
 	errMsg string
 
 	waterField int // index of the Water (L) field; -1 when the form has none
+	notesField int // index of the multi-line Notes field; -1 when the form has none
 
 	ctxID     int    // e.g. block id, goal id, project id being edited
 	ctxLabel  string // e.g. the project's old name, for a friendly status message
@@ -249,17 +250,30 @@ func newForm(title string, labels []string, values []string) form {
 	if values == nil {
 		values = make([]string, len(labels))
 	}
-	f := form{title: title, labels: labels, values: values, waterField: -1}
+	f := form{title: title, labels: labels, values: values, waterField: -1, notesField: -1}
 	for i, label := range labels {
-		if label == "Water (L)" {
+		switch label {
+		case "Water (L)":
 			f.waterField = i
-			break
+		case "Notes":
+			f.notesField = i
 		}
 	}
 	return f
 }
 
 func (f *form) handleKey(msg tea.KeyMsg) (submitted bool) {
+	// The Notes field is a multi-line box: enter adds a line, ctrl+s saves.
+	if f.field == f.notesField && f.notesField >= 0 {
+		switch msg.String() {
+		case "enter":
+			f.values[f.field] += "\n"
+			return false
+		case "ctrl+s":
+			return true
+		}
+	}
+
 	// h/l step the water value while leaving normal typing untouched.
 	if f.field == f.waterField && f.waterField >= 0 {
 		switch msg.String() {

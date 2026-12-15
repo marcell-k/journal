@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/lipgloss/table"
@@ -179,7 +180,9 @@ func (m tuiModel) helpLine() string {
 	switch m.mode {
 	case "form":
 		help := "tab/↓: next field  •  shift+tab/↑: prev field  •  enter (last field): save  •  esc: cancel"
-		if m.f.waterField >= 0 && m.f.field == m.f.waterField {
+		if m.f.notesField >= 0 && m.f.field == m.f.notesField {
+			help = "tab/↓: next field  •  enter: new line  •  ctrl+s: save  •  esc: cancel"
+		} else if m.f.waterField >= 0 && m.f.field == m.f.waterField {
 			help += "  •  h/l: -0.5/+0.5 L"
 		}
 		return help
@@ -643,6 +646,19 @@ func (m tuiModel) viewForm() string {
 		if i == m.f.field {
 			marker = cursorStyle.Render("> ")
 		}
+		if i == m.f.notesField {
+			// Notes gets a multi-line box instead of an inline field.
+			fmt.Fprintf(&b, "%s%-*s\n", marker, labelWidth+1, label+":")
+			areaWidth := 60
+			if m.width > 0 {
+				areaWidth = m.width - 2
+			}
+			areaWidth = max(24, min(areaWidth, 120))
+			b.WriteString(lipgloss.NewStyle().PaddingLeft(2).Render(
+				renderNotesArea(m.f.values[i], areaWidth, notesAreaLines, i == m.f.field)))
+			b.WriteString("\n")
+			continue
+		}
 		val := strings.ReplaceAll(m.f.values[i], "\n", dimStyle.Render("")+"\n"+strings.Repeat(" ", labelWidth+3))
 		fmt.Fprintf(&b, "%s%-*s %s\n", marker, labelWidth+1, label+":", val)
 		if i < len(m.f.hints) && m.f.hints[i] != "" {
@@ -665,6 +681,128 @@ func (m tuiModel) viewForm() string {
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// notesAreaLines is the height of the multi-line Notes box in the checkin form.
+const notesAreaLines = 5
+
+// renderNotesArea draws a fixed-size box with wrapped, tail-scrolled notes and
+// a cursor at the end of the text while the field is focused.
+func renderNotesArea(value string, width, height int, focused bool) string {
+	if width < 16 {
+		width = 16
+	}
+	if height < 3 {
+		height = 3
+	}
+
+	borderStyle := tableBorderStyle
+	if focused {
+		borderStyle = cursorStyle
+	}
+
+	inner := width - 4 // borders plus one cell of padding on each side
+	textWidth := inner
+	if focused {
+		textWidth-- // reserve the last cell for the cursor
+	}
+	if textWidth < 1 {
+		textWidth = 1
+	}
+
+	var lines []string
+	if value == "" {
+		lines = []string{dimStyle.Render(truncate("Write how the day went…", textWidth))}
+	} else {
+		lines = wrapText(value, textWidth)
+	}
+	if focused {
+		if len(lines) == 0 {
+			lines = []string{""}
+		}
+		lines[len(lines)-1] += cursorStyle.Render("▏")
+	}
+	if len(lines) > height {
+		lines = lines[len(lines)-height:] // keep the tail visible near the cursor
+	}
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
+
+	top := borderStyle.Render("╭" + strings.Repeat("─", width-2) + "╮")
+	bottom := borderStyle.Render("╰" + strings.Repeat("─", width-2) + "╯")
+
+	var b strings.Builder
+	b.WriteString(top)
+	b.WriteString("\n")
+	for _, line := range lines {
+		pad := inner - lipgloss.Width(line)
+		if pad < 0 {
+			pad = 0
+		}
+		b.WriteString(borderStyle.Render("│"))
+		b.WriteString(" ")
+		b.WriteString(line)
+		b.WriteString(strings.Repeat(" ", pad))
+		b.WriteString(" ")
+		b.WriteString(borderStyle.Render("│"))
+		b.WriteString("\n")
+	}
+	b.WriteString(bottom)
+	return b.String()
+}
+
+// wrapText word-wraps s to width cells, honouring explicit newlines and
+// hard-breaking words that are longer than a full line.
+func wrapText(s string, width int) []string {
+	if width < 1 {
+		width = 1
+	}
+	var out []string
+	for _, para := range strings.Split(s, "\n") {
+		line := ""
+		for _, word := range strings.Split(para, " ") {
+			for lipgloss.Width(word) > width {
+				head, rest := splitAtWidth(word, width)
+				if line != "" {
+					out = append(out, line)
+					line = ""
+				}
+				out = append(out, head)
+				word = rest
+			}
+			candidate := word
+			if line != "" {
+				candidate = line + " " + word
+			}
+			if line != "" && lipgloss.Width(candidate) > width {
+				out = append(out, line)
+				line = word
+			} else {
+				line = candidate
+			}
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// splitAtWidth cuts s into a head of at most width cells and the remainder.
+func splitAtWidth(s string, width int) (head, tail string) {
+	cells := 0
+	for i, r := range s {
+		w := lipgloss.Width(string(r))
+		if cells+w > width {
+			if i == 0 {
+				// A single wide glyph doesn't fit: emit it anyway to make progress.
+				_, size := utf8.DecodeRuneInString(s)
+				return s[:size], s[size:]
+			}
+			return s[:i], s[i:]
+		}
+		cells += w
+	}
+	return s, ""
 }
 
 func (m tuiModel) viewStartProject() string {
