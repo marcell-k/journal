@@ -31,7 +31,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tickMsg:
 		// No-op besides re-scheduling: View() reads time.Now() directly,
-		// so simply causing a re-render every 5s keeps the header live.
+		// so simply causing a re-render every minute keeps the header live.
 		return m, tickEvery()
 
 	case tea.KeyMsg:
@@ -600,9 +600,9 @@ func (m tuiModel) submitBlockStart() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	today := time.Now().In(displayLoc).Format("2006-01-02")
+	date, day := util.DayOf(time.Now())
 	var nextNum int
-	if err := tuiDB.QueryRow(`SELECT COALESCE(MAX(block_num), 0) + 1 FROM blocks WHERE date = ?`, today).Scan(&nextNum); err != nil {
+	if err := tuiDB.QueryRow(`SELECT COALESCE(MAX(block_num), 0) + 1 FROM blocks WHERE date = ?`, date).Scan(&nextNum); err != nil {
 		m.err = err
 		m.mode = "browse"
 		return m, nil
@@ -611,7 +611,7 @@ func (m tuiModel) submitBlockStart() (tea.Model, tea.Cmd) {
 	_, err := tuiDB.Exec(
 		`INSERT INTO blocks (date, block_num, day, project_id, outcome, context_reload)
 		 VALUES (?, ?, ?, ?, ?, ?)`,
-		today, nextNum, time.Now().In(displayLoc).Format("Mon"), m.f.ctxID, outcome, contextReload,
+		date, nextNum, day, m.f.ctxID, outcome, contextReload,
 	)
 	if err != nil {
 		m.err = err
@@ -685,10 +685,10 @@ func (m tuiModel) submitBlockLog() (tea.Model, tea.Cmd) {
 
 	end := time.Now().In(displayLoc)
 	start := end.Add(-time.Duration(hours * float64(time.Hour)))
-	today := end.Format("2006-01-02")
+	date, day := util.DayOf(start)
 
 	var nextNum int
-	if err := tuiDB.QueryRow(`SELECT COALESCE(MAX(block_num), 0) + 1 FROM blocks WHERE date = ?`, today).Scan(&nextNum); err != nil {
+	if err := tuiDB.QueryRow(`SELECT COALESCE(MAX(block_num), 0) + 1 FROM blocks WHERE date = ?`, date).Scan(&nextNum); err != nil {
 		m.err = err
 		m.mode = "browse"
 		return m, nil
@@ -697,8 +697,8 @@ func (m tuiModel) submitBlockLog() (tea.Model, tea.Cmd) {
 	_, err = tuiDB.Exec(
 		`INSERT INTO blocks (date, block_num, day, project_id, outcome, done_notes, block_type, created_at, closed_at)
 		 VALUES (?, ?, ?, ?, ?, ?, 'shallow', ?, ?)`,
-		today, nextNum, end.Format("Mon"), m.f.ctxID, outcome, description,
-		start.Format("2006-01-02 15:04:05"), end.Format("2006-01-02 15:04:05"),
+		date, nextNum, day, m.f.ctxID, outcome, description,
+		start.UTC().Format("2006-01-02 15:04:05"), end.UTC().Format("2006-01-02 15:04:05"),
 	)
 	if err != nil {
 		m.err = err

@@ -114,7 +114,7 @@ func loadWeeklyTrend(rangeStart string) (tuiWeeklyTrend, error) {
 		`SELECT date, AVG(focus_quality) FROM blocks
 		 WHERE date >= ? AND date <= ? AND focus_quality IS NOT NULL
 		 GROUP BY date`,
-		dates[0], dates[6],
+		dates[0], dates[len(dates)-1],
 	)
 	if err != nil {
 		return t, err
@@ -154,6 +154,26 @@ func toPlotSeries(values []float64, has []bool) []float64 {
 		}
 	}
 	return out
+}
+
+// stretchPlotSeries repeats each day perDay times so a single logged day still
+// renders as a visible segment. asciigraph.Width would interpolate across the
+// gaps instead, dropping any sample whose neighbours are missing.
+func stretchPlotSeries(values []float64, has []bool, perDay int) []float64 {
+	series := toPlotSeries(values, has)
+	out := make([]float64, 0, len(series)*perDay)
+	for _, v := range series {
+		for range perDay {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// trendYLabel keeps both trend plots' Y-axis labels the same width so their
+// day axes line up column for column.
+func trendYLabel(v float64) string {
+	return fmt.Sprintf("%4.1f", v)
 }
 
 var (
@@ -231,10 +251,10 @@ func trendPlot(title string, values []float64, has []bool, style lipgloss.Style,
 	head += dimStyle.Render(fmt.Sprintf("  avg %.1f", sum/float64(n)))
 
 	graph := asciigraph.Plot(
-		toPlotSeries(values, has),
+		stretchPlotSeries(values, has, perDay),
 		asciigraph.Height(5),
-		asciigraph.Width(len(values)*perDay),
 		asciigraph.Precision(1),
+		asciigraph.YAxisValueFormatter(trendYLabel),
 	)
 	return head + "\n" + style.Render(graph) + "\n" + weekDayAxis(graph, len(values), perDay)
 }

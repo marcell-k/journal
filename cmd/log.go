@@ -6,6 +6,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/marcell-k/journal-tui/internal/util"
+
 	"github.com/spf13/cobra"
 )
 
@@ -24,14 +26,14 @@ var logCmd = &cobra.Command{
 		description := askRequired(reader, "Description")
 		hours := askFloat(reader, "Hours", 0.1, 24)
 
-		end := time.Now().UTC()
+		end := time.Now()
 		start := end.Add(-time.Duration(hours * float64(time.Hour)))
-		today := end.Format("2006-01-02")
+		date, day := util.DayOf(start)
 
 		var nextNum int
 		err = conn.QueryRow(
 			`SELECT COALESCE(MAX(block_num), 0) + 1 FROM blocks WHERE date = ?`,
-			today,
+			date,
 		).Scan(&nextNum)
 		if err != nil {
 			return err
@@ -40,8 +42,8 @@ var logCmd = &cobra.Command{
 		res, err := conn.Exec(
 			`INSERT INTO blocks (date, block_num, day, project_id, outcome, done_notes, block_type, created_at, closed_at)
 			 VALUES (?, ?, ?, ?, ?, ?, 'shallow', ?, ?)`,
-			today, nextNum, end.Format("Mon"), projectID, outcome, description,
-			start.Format("2006-01-02 15:04:05"), end.Format("2006-01-02 15:04:05"),
+			date, nextNum, day, projectID, outcome, description,
+			start.UTC().Format("2006-01-02 15:04:05"), end.UTC().Format("2006-01-02 15:04:05"),
 		)
 		if err != nil {
 			return err

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/marcell-k/journal-tui/internal/util"
+
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -134,18 +136,14 @@ type openBlockInfo struct {
 }
 
 var blockLenMins = 90
-var displayLoc = func() *time.Location {
-	loc, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		return time.Local
-	}
-	return loc
-}()
+var displayLoc = util.DisplayLocation
 
 type tickMsg time.Time
 
 func tickEvery() tea.Cmd {
-	return tea.Tick(5*time.Second, func(t time.Time) tea.Msg {
+	// Fire on next minute boundary. All visible time output is minute-granular.
+	next := time.Now().Truncate(time.Minute).Add(time.Minute)
+	return tea.Tick(time.Until(next), func(t time.Time) tea.Msg {
 		return tickMsg(t)
 	})
 }

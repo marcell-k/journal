@@ -5,6 +5,8 @@ import (
 	_ "embed"
 	"strings"
 
+	"github.com/marcell-k/journal-tui/internal/util"
+
 	_ "github.com/glebarez/go-sqlite"
 )
 
@@ -50,6 +52,76 @@ func migrate(conn *sql.DB) error {
 	}
 	if _, err := conn.Exec(`UPDATE weekly_goals SET sort_order = id WHERE sort_order IS NULL`); err != nil {
 		return err
+	}
+	return refileBlocksByStartDay(conn)
+}
+
+// refileBlocksByStartDay moves blocks whose stored date/day doesn't match the
+// day they actually started (created_at) to the correct day. Older shallow
+// blocks were filed under the day they ended. Blocks keep their number when
+// it's free on the target day, otherwise they get the next one.
+func refileBlocksByStartDay(conn *sql.DB) error {
+	rows, err := conn.Query(`SELECT id, substr(date, 1, 10), block_num, day, created_at FROM blocks ORDER BY id`)
+	if err != nil {
+		return err
+	}
+
+	type blockFix struct {
+		id       int
+		oldDate  string
+		blockNum int
+		date     string
+		day      string
+	}
+	var fixes []blockFix
+	for rows.Next() {
+		var f blockFix
+		var createdAt string
+		if err := rows.Scan(&f.id, &f.oldDate, &f.blockNum, &f.day, &createdAt); err != nil {
+			rows.Close()
+			return err
+		}
+		t, err := util.ParseTimestamp(createdAt)
+		if err != nil {
+			continue
+		}
+		date, day := util.DayOf(t)
+		if date != f.oldDate || day != f.day {
+			f.date, f.day = date, day
+			fixes = append(fixes, f)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	for _, f := range fixes {
+		num := f.blockNum
+		if f.date != f.oldDate {
+			var taken int
+			if err := conn.QueryRow(
+				`SELECT COUNT(*) FROM blocks WHERE date = ? AND block_num = ? AND id <> ?`,
+				f.date, num, f.id,
+			).Scan(&taken); err != nil {
+				return err
+			}
+			if taken > 0 {
+				if err := conn.QueryRow(
+					`SELECT COALESCE(MAX(block_num), 0) + 1 FROM blocks WHERE date = ?`,
+					f.date,
+				).Scan(&num); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := conn.Exec(
+			`UPDATE blocks SET date = ?, block_num = ?, day = ? WHERE id = ?`,
+			f.date, num, f.day, f.id,
+		); err != nil {
+			return err
+		}
 	}
 	return nil
 }

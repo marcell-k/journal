@@ -51,3 +51,20 @@ func MondayOf(t time.Time) time.Time {
 	}
 	return t.AddDate(0, 0, -(weekday - 1))
 }
+
+// DisplayLocation is the timezone calendar days are grouped in.
+var DisplayLocation = func() *time.Location {
+	loc, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		return time.Local
+	}
+	return loc
+}()
+
+// DayOf returns the calendar date (YYYY-MM-DD) and short weekday (Mon) that t
+// falls on in DisplayLocation. Blocks belong to the day they started, not the
+// day they were closed.
+func DayOf(t time.Time) (date, day string) {
+	t = t.In(DisplayLocation)
+	return t.Format("2006-01-02"), t.Format("Mon")
+}

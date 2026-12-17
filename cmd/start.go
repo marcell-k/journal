@@ -7,6 +7,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/marcell-k/journal-tui/internal/util"
+
 	"github.com/spf13/cobra"
 )
 
@@ -34,7 +36,7 @@ var startCmd = &cobra.Command{
 		outcome := askRequired(reader, "Outcome")
 		contextReload := askRequired(reader, "Context reload")
 
-		today := time.Now().Format("2006-01-02")
+		today, todayName := util.DayOf(time.Now())
 
 		var nextNum int
 		err = conn.QueryRow(
@@ -50,7 +52,7 @@ var startCmd = &cobra.Command{
 			 VALUES (?, ?, ?, ?, ?, ?)`,
 			today,
 			nextNum,
-			time.Now().Format("Mon"),
+			todayName,
 			projectID,
 			outcome,
 			contextReload,
