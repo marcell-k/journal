@@ -40,6 +40,9 @@ type tuiModel struct {
 	projects   []tuiProject
 	projectCur int
 
+	mcache *metricsCache
+	ncache *notesCache
+
 	openBlock *openBlockInfo
 
 	// mode: "browse" | "form" | "start_project" | "block_detail" | "confirm_delete"
@@ -57,7 +60,7 @@ type tuiModel struct {
 }
 
 func newTUIModel() (tuiModel, error) {
-	m := tuiModel{mode: "browse"}
+	m := tuiModel{mode: "browse", mcache: &metricsCache{}, ncache: newNotesCache()}
 	m.goalWeekExpanded = 0 // 0
 	m.goalRevealFrom = todayDayIndex()
 	m.goalCurWeek = 0
@@ -70,6 +73,12 @@ func newTUIModel() (tuiModel, error) {
 }
 
 func (m *tuiModel) reload() error {
+	if m.mcache != nil {
+		m.mcache.ok = false
+	}
+	if m.ncache != nil {
+		m.ncache.clear()
+	}
 	weekStart := util.MondayOf(time.Now().In(displayLoc)).Format("2006-01-02")
 	rangeStart := util.MondayOf(time.Now().In(displayLoc)).AddDate(0, 0, -7*(weeksToShow-1)).Format("2006-01-02")
 

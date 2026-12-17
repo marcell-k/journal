@@ -604,7 +604,7 @@ func (m tuiModel) viewProjects() string {
 
 	for i, p := range m.projects {
 		marker := "○"
-		if hasNotes(p.id) {
+		if m.ncache.hasNotes(p.id) {
 			marker = "●"
 		}
 		line := fmt.Sprintf("%s %2d) %s", marker, p.id, p.name)
@@ -620,7 +620,7 @@ func (m tuiModel) viewProjects() string {
 	b.WriteString("\n")
 	b.WriteString(sectionHeader(fmt.Sprintf("Notes: %s", sel.name)))
 	b.WriteString("\n")
-	if notes, ok := readNotes(sel.id, notePreviewLines); ok {
+	if notes, ok := m.ncache.readPreview(sel.id); ok {
 		b.WriteString(notes)
 	} else {
 		b.WriteString(dimStyle.Render("No notes yet — press enter to write some."))

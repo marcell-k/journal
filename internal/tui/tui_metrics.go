@@ -317,6 +317,19 @@ func (m tuiModel) distSection() string {
 }
 
 func (m tuiModel) viewMetrics() string {
+	c := m.mcache
+	day := todayDayIndex()
+	if c != nil && c.ok && c.width == m.width && c.day == day {
+		return c.out
+	}
+	out := m.renderMetrics()
+	if c != nil {
+		c.width, c.day, c.out, c.ok = m.width, day, out, true
+	}
+	return out
+}
+
+func (m tuiModel) renderMetrics() string {
 	var b strings.Builder
 
 	// ----- weekly trend -----

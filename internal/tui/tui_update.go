@@ -28,6 +28,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.err = nil
 			m.status = "Notes saved."
 		}
+		m.ncache.clear()
 		return m, nil
 	case tickMsg:
 		// No-op besides re-scheduling: View() reads time.Now() directly,
