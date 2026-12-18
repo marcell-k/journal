@@ -31,7 +31,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.ncache.clear()
 		return m, nil
 	case tickMsg:
-		// No-op besides re-scheduling: View() reads time.Now() directly,
+		// No-op besides re-scheduling: View() reads util.Now() directly,
 		// so simply causing a re-render every minute keeps the header live.
 		return m, tickEvery()
 
@@ -601,7 +601,7 @@ func (m tuiModel) submitBlockStart() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	date, day := util.DayOf(time.Now())
+	date, day := util.DayOf(util.Now())
 	var nextNum int
 	if err := tuiDB.QueryRow(`SELECT COALESCE(MAX(block_num), 0) + 1 FROM blocks WHERE date = ?`, date).Scan(&nextNum); err != nil {
 		m.err = err
@@ -684,7 +684,7 @@ func (m tuiModel) submitBlockLog() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	end := time.Now().In(displayLoc)
+	end := util.Now()
 	start := end.Add(-time.Duration(hours * float64(time.Hour)))
 	date, day := util.DayOf(start)
 
@@ -830,12 +830,12 @@ func (m tuiModel) submitGoalAdd() (tea.Model, tea.Cmd) {
 
 	weekStart := m.f.ctxLabel
 	if weekStart == "" {
-		weekStart = util.MondayOf(time.Now().In(displayLoc)).Format("2006-01-02")
+		weekStart = util.CurrentWeekStart()
 	}
 
 	day := "Mon"
-	if weekStart == util.MondayOf(time.Now().In(displayLoc)).Format("2006-01-02") {
-		day = time.Now().In(displayLoc).Format("Mon")
+	if weekStart == util.CurrentWeekStart() {
+		day = util.Now().Format("Mon")
 	}
 	if dayRaw != "" {
 		canonical, ok := util.ValidDays[strings.ToLower(dayRaw)]
@@ -902,7 +902,7 @@ func (m tuiModel) submitSleepSave() (tea.Model, tea.Cmd) {
 	dayRaw := strings.TrimSpace(m.f.values[di])
 	notes := strings.TrimSpace(m.f.values[ni])
 
-	day := time.Now().In(displayLoc).Format("2006-01-02")
+	day := util.TodayDate()
 	if dayRaw != "" {
 		if _, err := time.Parse("2006-01-02", dayRaw); err != nil {
 			m.f.errMsg = "Day must be YYYY-MM-DD."

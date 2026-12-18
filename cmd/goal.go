@@ -6,7 +6,6 @@ import (
 	"github.com/marcell-k/journal-tui/internal/util"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -23,10 +22,10 @@ var goalAddCmd = &cobra.Command{
 	Short: "Add a goal for this week (defaults to today)",
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		weekStart := util.MondayOf(time.Now()).Format("2006-01-02")
+		weekStart := util.CurrentWeekStart()
 		goal := strings.Join(args, " ")
 
-		day := time.Now().Format("Mon")
+		day := util.Now().Format("Mon")
 		if goalDay != "" {
 			canonical, ok := util.ValidDays[strings.ToLower(goalDay)]
 			if !ok {
@@ -131,7 +130,7 @@ var goalDeleteCmd = &cobra.Command{
 // goalIDForNumber resolves a 'journal goal list' display number (1-based, in
 // list order) to the underlying DB id, for the current week.
 func goalIDForNumber(n int) (int, error) {
-	weekStart := util.MondayOf(time.Now()).Format("2006-01-02")
+	weekStart := util.CurrentWeekStart()
 	var id int
 	err := conn.QueryRow(
 		`SELECT id FROM weekly_goals WHERE week_start = ? ORDER BY COALESCE(sort_order, id) LIMIT 1 OFFSET ?`,
@@ -148,7 +147,7 @@ func goalIDForNumber(n int) (int, error) {
 
 // printWeekGoals is shared by 'goal list' and 'week' so numbering always matches.
 func printWeekGoals(conn *sql.DB) error {
-	weekStart := util.MondayOf(time.Now()).Format("2006-01-02")
+	weekStart := util.CurrentWeekStart()
 	rows, err := conn.Query(
 		`SELECT day, goal, done FROM weekly_goals WHERE week_start = ? ORDER BY COALESCE(sort_order, id)`,
 		weekStart,

@@ -26,7 +26,7 @@ var logCmd = &cobra.Command{
 		description := askRequired(reader, "Description")
 		hours := askFloat(reader, "Hours", 0.1, 24)
 
-		end := time.Now()
+		end := util.Now()
 		start := end.Add(-time.Duration(hours * float64(time.Hour)))
 		date, day := util.DayOf(start)
 

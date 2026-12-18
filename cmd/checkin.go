@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/marcell-k/journal-tui/internal/util"
+
 	"github.com/spf13/cobra"
 )
 
@@ -29,7 +31,7 @@ var sleepLogCmd = &cobra.Command{
 	Use:   "log",
 	Short: "Log sleep hours, sleep quality, and feel for a day (defaults to today)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		day := time.Now().Format("2006-01-02")
+		day := util.TodayDate()
 		if sleepDay != "" {
 			if _, err := time.Parse("2006-01-02", sleepDay); err != nil {
 				return fmt.Errorf("invalid --day %q, expected YYYY-MM-DD", sleepDay)

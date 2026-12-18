@@ -79,8 +79,8 @@ func (m *tuiModel) reload() error {
 	if m.ncache != nil {
 		m.ncache.clear()
 	}
-	weekStart := util.MondayOf(time.Now().In(displayLoc)).Format("2006-01-02")
-	rangeStart := util.MondayOf(time.Now().In(displayLoc)).AddDate(0, 0, -7*(weeksToShow-1)).Format("2006-01-02")
+	weekStart := util.CurrentWeekStart()
+	rangeStart := util.MondayOf(util.Now()).AddDate(0, 0, -7*(weeksToShow-1)).Format(util.DateLayout)
 
 	blocks, err := loadTUIBlocks(rangeStart, m.blockFilter)
 	if err != nil {
@@ -255,10 +255,10 @@ func loadOpenBlock() (*openBlockInfo, error) {
 		if t2, perr2 := time.Parse(time.RFC3339, createdAt); perr2 == nil {
 			t = t2
 		} else {
-			t = time.Now().UTC()
+			t = util.Now().UTC()
 		}
 	}
-	ob.startedAt = t.In(displayLoc)
+	ob.startedAt = t.In(util.DisplayLocation)
 	return &ob, nil
 }
 
@@ -292,7 +292,7 @@ func loadTUIBlocks(weekStart, project string) ([]tuiBlock, error) {
 		b.closed = closedAt != nil
 		b.length = "-"
 		if ct, err := util.ParseTimestamp(createdAt); err == nil {
-			b.startedAt = ct.In(displayLoc)
+			b.startedAt = ct.In(util.DisplayLocation)
 			if closedAt != nil {
 				if ct2, err2 := util.ParseTimestamp(*closedAt); err2 == nil {
 					b.duration = ct2.Sub(ct)

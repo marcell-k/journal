@@ -136,13 +136,12 @@ type openBlockInfo struct {
 }
 
 var blockLenMins = 90
-var displayLoc = util.DisplayLocation
 
 type tickMsg time.Time
 
 func tickEvery() tea.Cmd {
 	// Fire on next minute boundary. All visible time output is minute-granular.
-	next := time.Now().Truncate(time.Minute).Add(time.Minute)
+	next := util.Now().Truncate(time.Minute).Add(time.Minute)
 	return tea.Tick(time.Until(next), func(t time.Time) tea.Msg {
 		return tickMsg(t)
 	})
@@ -186,7 +185,7 @@ type goalsWeek struct {
 var dayOrder = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
 
 func todayDayIndex() int {
-	wd := time.Now().Weekday()
+	wd := util.Now().Weekday()
 	if wd == time.Sunday {
 		return 6
 	}

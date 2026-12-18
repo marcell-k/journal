@@ -202,7 +202,7 @@ var blockForCmd = &cobra.Command{
 					}
 				}
 			}
-			fmt.Printf("id=%-4d %s #%-2d [%-6s] len:%-6s focus:%-2s %s\n", id, date, blockNum, status, lengthStr, focusStr, outcome)
+			fmt.Printf("id=%-4d %s #%-2d [%-6s] len:%-6s focus:%-2s %s\n", id, util.DateOnly(date), blockNum, status, lengthStr, focusStr, outcome)
 			n++
 		}
 		if err := rows.Err(); err != nil {
@@ -282,7 +282,7 @@ var blockListCmd = &cobra.Command{
 					}
 				}
 			}
-			fmt.Printf("id=%-4d %s #%-2d [%-6s] proj:%-10s len:%-6s focus:%-2s %s\n", id, date, blockNum, status, proj, lengthStr, focusStr, outcome)
+			fmt.Printf("id=%-4d %s #%-2d [%-6s] proj:%-10s len:%-6s focus:%-2s %s\n", id, util.DateOnly(date), blockNum, status, proj, lengthStr, focusStr, outcome)
 			n++
 		}
 		if err := rows.Err(); err != nil {
@@ -339,7 +339,7 @@ var blockShowCmd = &cobra.Command{
 			projName = project.String
 		}
 
-		fmt.Printf("Block #%d (id=%d) — %s (%s)\n", blockNum, id, date, day)
+		fmt.Printf("Block #%d (id=%d) — %s (%s)\n", blockNum, id, util.DateOnly(date), day)
 		fmt.Printf("%-16s %s\n", "Project:", projName)
 		fmt.Printf("%-16s %s\n", "Outcome:", util.NullOr(outcome))
 		fmt.Printf("%-16s %s\n", "Context reload:", util.NullOr(contextReload))
@@ -356,10 +356,7 @@ var blockShowCmd = &cobra.Command{
 		printField("Tweak", tweak)
 		status := "open"
 		if closedAt.Valid {
-			closedDisplay := closedAt.String
-			if ct, err := util.ParseTimestamp(closedAt.String); err == nil {
-				closedDisplay = ct.Format("2006-01-02 15:04")
-			}
+			closedDisplay := util.FormatLocalTimestamp(closedAt.String, util.DateTimeLayout)
 			status = "closed at " + closedDisplay
 		}
 		durationStr := "-"
@@ -372,10 +369,7 @@ var blockShowCmd = &cobra.Command{
 		}
 		fmt.Printf("%-16s %s\n", "Duration:", durationStr)
 		fmt.Printf("%-16s %s\n", "Status:", status)
-		createdDisplay := createdAt
-		if ct, err := util.ParseTimestamp(createdAt); err == nil {
-			createdDisplay = ct.Format("2006-01-02 15:04")
-		}
+		createdDisplay := util.FormatLocalTimestamp(createdAt, util.DateTimeLayout)
 		fmt.Printf("%-16s %s\n", "Created:", createdDisplay)
 		return nil
 	},

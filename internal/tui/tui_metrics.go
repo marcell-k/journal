@@ -134,13 +134,7 @@ func loadWeeklyTrend(rangeStart string) (tuiWeeklyTrend, error) {
 	return t, focusRows.Err()
 }
 func normalizeDate(raw string) string {
-	if pt, err := time.Parse(time.RFC3339, raw); err == nil {
-		return pt.Format("2006-01-02")
-	}
-	if len(raw) >= 10 {
-		return raw[:10]
-	}
-	return raw
+	return util.DateOnly(raw)
 }
 
 // toPlotSeries turns missing samples into NaN so the plot skips them.
@@ -730,15 +724,11 @@ func loadStartTimeStats() ([]tuiStartTimeStat, error) {
 		if err := rows.Scan(&createdAt, &focus); err != nil {
 			return nil, err
 		}
-		t, perr := time.Parse("2006-01-02 15:04:05", createdAt)
+		t, perr := util.ParseTimestamp(createdAt)
 		if perr != nil {
-			if t2, perr2 := time.Parse(time.RFC3339, createdAt); perr2 == nil {
-				t = t2
-			} else {
-				continue
-			}
+			continue
 		}
-		hour := t.In(displayLoc).Hour()
+		hour := t.In(util.DisplayLocation).Hour()
 		for i, bucket := range startTimeBuckets {
 			if hour >= bucket.start && hour < bucket.end {
 				sums[i] += focus
@@ -762,11 +752,11 @@ func (m tuiModel) viewBlockDetail() string {
 	d := m.blockDetail
 
 	var b strings.Builder
-	header := fmt.Sprintf("Block #%d (id=%d) — %s (%s)", d.blockNum, d.id, dateOnly(d.date), d.day)
+	header := fmt.Sprintf("Block #%d (id=%d) — %s (%s)", d.blockNum, d.id, util.DateOnly(d.date), d.day)
 	if d.closedAt != nil {
 		closedTime := *d.closedAt
 		if ct, err := util.ParseTimestamp(*d.closedAt); err == nil {
-			closedTime = ct.Format("15:04")
+			closedTime = ct.In(util.DisplayLocation).Format(util.TimeLayout)
 		}
 		header += fmt.Sprintf(" — closed %s", closedTime)
 	}
@@ -796,14 +786,14 @@ func (m tuiModel) viewBlockDetail() string {
 	var createdT time.Time
 	createdOK := false
 	if ct, err := util.ParseTimestamp(d.createdAt); err == nil {
-		created = ct.Format("2006-01-02 15:04")
+		created = ct.In(util.DisplayLocation).Format(util.DateTimeLayout)
 		createdT, createdOK = ct, true
 	}
 	line := created + " → open"
 	if d.closedAt != nil {
 		closed, dur := *d.closedAt, ""
 		if ct2, err := util.ParseTimestamp(*d.closedAt); err == nil {
-			closed = ct2.Format("15:04")
+			closed = ct2.In(util.DisplayLocation).Format(util.TimeLayout)
 			if createdOK {
 				dur = " · " + util.FormatDuration(ct2.Sub(createdT))
 			}

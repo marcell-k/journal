@@ -99,7 +99,7 @@ const (
 var barPendingStyle = lipgloss.NewStyle().Foreground(colGold)
 
 func (m tuiModel) headerBar() string {
-	now := time.Now().In(displayLoc)
+	now := util.Now()
 
 	if m.openBlock == nil {
 		// The shortcuts only make sense on the Blocks tab.
@@ -242,13 +242,6 @@ func waterBar(value float64) string {
 	return barTrack(value, sleepWaterMax, sleepWaterBarW, st) + " " + label
 }
 
-func dateOnly(s string) string {
-	if len(s) >= 10 {
-		return s[:10]
-	}
-	return s
-}
-
 func (m tuiModel) viewBlocks() string {
 	var b strings.Builder
 	if m.blockFilter != "" {
@@ -313,8 +306,8 @@ func (m tuiModel) viewBlocks() string {
 			marker = "▶"
 		}
 		// Show the date only on the first row of each day.
-		d := dateOnly(blk.date)
-		if i > 0 && dateOnly(m.blocks[i-1].date) == d {
+		d := util.DateOnly(blk.date)
+		if i > 0 && util.DateOnly(m.blocks[i-1].date) == d {
 			d = ""
 		}
 		dateNum := fmt.Sprintf("%s %-10s %2d", marker, d, blk.blockNum)
@@ -347,12 +340,12 @@ func (m tuiModel) viewBlocks() string {
 
 // blocksFooter summarises the current week (respecting the project filter).
 func (m tuiModel) blocksFooter() string {
-	weekStart := util.MondayOf(time.Now().In(displayLoc)).Format("2006-01-02")
+	weekStart := util.CurrentWeekStart()
 	var n, focusN int
 	var deep, shallow time.Duration
 	var focusSum float64
 	for _, blk := range m.blocks {
-		if dateOnly(blk.date) < weekStart {
+		if util.DateOnly(blk.date) < weekStart {
 			continue
 		}
 		n++
@@ -562,7 +555,7 @@ func (m tuiModel) viewSleep() string {
 
 func (m tuiModel) sleepRows() (rows []tuiSleep, curRow int) {
 	const layout = "2006-01-02"
-	now := time.Now().In(displayLoc)
+	now := util.Now()
 
 	top := now.Format(layout)
 	if len(m.sleep) > 0 && m.sleep[0].date > top {

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/marcell-k/journal-tui/internal/util"
 
@@ -36,7 +35,7 @@ var startCmd = &cobra.Command{
 		outcome := askRequired(reader, "Outcome")
 		contextReload := askRequired(reader, "Context reload")
 
-		today, todayName := util.DayOf(time.Now())
+		today, todayName := util.DayOf(util.Now())
 
 		var nextNum int
 		err = conn.QueryRow(
