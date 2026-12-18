@@ -19,8 +19,6 @@ Settings are read from `<user config dir>/journal/config.json` (on macOS
 ```json
 {
   "timezone": "Europe/Berlin",
-  "db_path": "./journal.db",
-  "notes_dir": "notes",
   "editor": "nvim"
 }
 ```
@@ -30,9 +28,14 @@ All fields are optional:
 | Key | Env override | Default | Description |
 |---|---|---|---|
 | `timezone` | `JOURNAL_TZ` | `Europe/Berlin` | IANA timezone used for calendar days, weeks, and displayed timestamps. |
-| `db_path` | `JOURNAL_DB` | `./journal.db` | SQLite database path. |
-| `notes_dir` | `JOURNAL_NOTES_DIR` | `notes` | Where project note markdown files live. |
+| `db_path` | `JOURNAL_DB` | `<data dir>/journal/journal.db` | SQLite database path. |
+| `notes_dir` | `JOURNAL_NOTES_DIR` | `<data dir>/journal/notes` | Where project note markdown files live. |
 | `editor` | `JOURNAL_EDITOR` | `nvim` | Editor command used to open notes (extra args allowed, e.g. `"code --wait"`). |
+
+The default data directory is `~/.local/share/journal` on Linux and
+`~/Library/Application Support/journal` on macOS (`XDG_DATA_HOME` overrides the
+base). If you previously used `./journal.db`, move it to the new
+path or set `db_path` / `JOURNAL_DB` explicitly.
 
 Environment variables override config file values. Invalid config files or
 timezones fail with a clear error.
@@ -45,7 +48,7 @@ later does not rewrite historical blocks.
 Run `journal tui` and you get a full dashboard — blocks, goals, sleep,
 projects, notes, and metrics, all in one screen. Tab between sections,
 `n` to create, `u` to update, `d` to delete, `enter` to view detail. Press
-`enter` on the Notes tab to open a project's notes in nvim.
+`enter` on the Projects tab to open a project's notes in your configured editor.
 
 If you'd rather script things or run from a habit-tracking cronjob, every
 piece is also its own CLI command:
@@ -67,8 +70,8 @@ piece is also its own CLI command:
 ### Sleep / daily check-in
 ![Sleep](assets/wellnes.png)
 `journal sleep log [--hours] [--quality] [--feel] [--water] [--day] [--notes]` —
-logs sleep hours, sleep quality, feel, and water intake for a day. Leaves out
-flags get prompted for. Re-running for the same day just updates it.
+logs sleep hours, sleep quality, feel, and water intake for a day. Flags you
+leave out get prompted for. Re-running for the same day just updates it.
 
 ### Weekly goals
 ![Goals](assets/goals.png)
@@ -84,9 +87,6 @@ tagged with. Can't delete one that has blocks logged against it.
 | Command | What it does |
 |---|---|
 | `journal week` | This week's goals plus everything logged this week. |
-| `journal metrics week` | Block count and avg focus per project, this week. |
-| `journal metrics sleep` | Daily sleep/quality/feel log and weekly averages. |
-| `journal metrics correlate` | How sleep hours/quality/feel correlate with focus quality. Needs 3+ paired days, 14+ for anything meaningful. |
 
 ## Example
 

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/marcell-k/journal-tui/internal/store"
@@ -91,8 +90,7 @@ var sleepLogCmd = &cobra.Command{
 func askFloat(reader *bufio.Reader, prompt string, min, max float64) float64 {
 	for {
 		fmt.Printf("%s (%.0f-%.0f): ", prompt, min, max)
-		text, _ := reader.ReadString('\n')
-		text = strings.TrimSpace(text)
+		text := readLine(reader)
 
 		val, err := strconv.ParseFloat(text, 64)
 		if err != nil {

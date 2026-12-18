@@ -103,6 +103,28 @@ func TestBlockLifecycle(t *testing.T) {
 	if got := util.DateOnly(d.Date); got != "2026-12-18" {
 		t.Fatalf("date = %q, want 2026-12-18", got)
 	}
+	if want := start.UTC().Format(util.TimestampLayout); d.CreatedAt != want {
+		t.Fatalf("created_at = %q, want %q", d.CreatedAt, want)
+	}
+}
+
+func TestOneOpenBlockIndex(t *testing.T) {
+	st := newTestStore(t)
+	_, err := st.DB.Exec(`INSERT INTO blocks (date, block_num, day) VALUES ('2026-12-18', 1, 'Fri')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.DB.Exec(`INSERT INTO blocks (date, block_num, day) VALUES ('2026-12-18', 2, 'Fri')`)
+	if err == nil {
+		t.Fatal("second open block should violate unique index")
+	}
+
+	if _, err := st.DB.Exec(`UPDATE blocks SET closed_at = CURRENT_TIMESTAMP WHERE block_num = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`INSERT INTO blocks (date, block_num, day) VALUES ('2026-12-18', 2, 'Fri')`); err != nil {
+		t.Fatalf("open block after closing previous: %v", err)
+	}
 }
 
 func TestLogShallowBlock(t *testing.T) {
@@ -261,6 +283,8 @@ func TestProjects(t *testing.T) {
 	}
 	if err := st.RenameProject(side.ID, "work"); err == nil {
 		t.Fatal("expected rename conflict error")
+	} else if err.Error() != `project "work" already exists` {
+		t.Fatalf("rename conflict error = %q", err)
 	}
 
 	projects, _ = st.ListProjects()

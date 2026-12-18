@@ -82,7 +82,7 @@ func (m tuiModel) submitProjectRename() (tea.Model, tea.Cmd) {
 	}
 
 	if err := tuiStore.RenameProject(int64(m.f.ctxID), newName); err != nil {
-		return m.rejectForm(fmt.Sprintf("rename failed (name %q may already exist)", newName))
+		return m.rejectForm(err.Error())
 	}
 	return m.finishForm(fmt.Sprintf("Renamed project %q to %q.", m.f.ctxLabel, newName))
 }

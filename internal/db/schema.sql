@@ -41,8 +41,12 @@ CREATE TABLE IF NOT EXISTS blocks (
     created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     closed_at       TIMESTAMP
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_blocks_one_open
-    ON blocks(closed_at) WHERE closed_at IS NULL;
+-- SQLite treats NULLs as distinct in unique indexes, so the old index on
+-- closed_at never stopped a second open block. Index a constant expression
+-- inside the partial index instead, then drop the old broken index.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_blocks_one_open_v2
+    ON blocks((closed_at IS NULL)) WHERE closed_at IS NULL;
+DROP INDEX IF EXISTS idx_blocks_one_open;
 
 
 CREATE INDEX IF NOT EXISTS idx_blocks_date ON blocks(date);

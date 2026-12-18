@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 )
 
 type Project struct {
@@ -76,7 +77,10 @@ func (s *Store) AddProject(name string) (bool, error) {
 func (s *Store) RenameProject(id int64, newName string) error {
 	_, err := s.DB.Exec(`UPDATE projects SET name = ? WHERE id = ?`, newName, id)
 	if err != nil {
-		return fmt.Errorf("rename failed (name %q may already exist): %w", newName, err)
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			return fmt.Errorf("project %q already exists", newName)
+		}
+		return err
 	}
 	return nil
 }

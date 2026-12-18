@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/marcell-k/journal-tui/internal/store"
 
@@ -38,8 +37,7 @@ func selectProject(reader *bufio.Reader) (int64, error) {
 
 	for {
 		fmt.Print("Choose number: ")
-		text, _ := reader.ReadString('\n')
-		text = strings.TrimSpace(text)
+		text := readLine(reader)
 		choice, err := strconv.ParseInt(text, 10, 64)
 		if err != nil {
 			fmt.Println("Not a number, try again.")

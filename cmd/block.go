@@ -8,7 +8,6 @@ import (
 	"github.com/marcell-k/journal-tui/internal/util"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -78,8 +77,7 @@ var blockUpdateCmd = &cobra.Command{
 				shown = "(empty)"
 			}
 			fmt.Printf("%s [%s] (leave blank to keep): ", label, shown)
-			text, _ := reader.ReadString('\n')
-			text = strings.TrimSpace(text)
+			text := readLine(reader)
 			if text == "" {
 				return false
 			}

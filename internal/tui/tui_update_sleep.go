@@ -40,6 +40,7 @@ func (m tuiModel) sleepUpdate() (tea.Model, tea.Cmd) {
 		s.date,
 		s.notes,
 	})
+	m.f.ctxLabel = s.date
 	return m, nil
 }
 
@@ -68,9 +69,15 @@ func (m tuiModel) submitSleepSave() (tea.Model, tea.Cmd) {
 	notes := m.formValue(ni)
 
 	day := util.TodayDate()
+	if m.formPurpose == "sleep_update" {
+		day = m.f.ctxLabel
+	}
 	if dayRaw != "" {
 		if _, err := time.Parse("2006-01-02", dayRaw); err != nil {
 			return m.rejectForm("Day must be YYYY-MM-DD.")
+		}
+		if m.formPurpose == "sleep_update" && dayRaw != day {
+			return m.rejectForm("Day can't be changed here — delete and re-add the checkin.")
 		}
 		day = dayRaw
 	}

@@ -197,7 +197,7 @@ func (m tuiModel) submitBlockStart() (tea.Model, tea.Cmd) {
 	outcome := m.formValue(0)
 	contextReload := m.formValue(1)
 	if outcome == "" {
-		return m.rejectForm("Fields are required.")
+		return m.rejectForm("Outcome can't be blank.")
 	}
 	if m.openBlock != nil {
 		return m.rejectForm("A block is already open — close it first.")

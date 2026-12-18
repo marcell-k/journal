@@ -48,3 +48,32 @@ func TestWrapIndex(t *testing.T) {
 		}
 	}
 }
+
+func TestFormBackspaceUTF8(t *testing.T) {
+	f := newForm("test", []string{"Name"}, []string{"aé😀"})
+	for _, want := range []string{"aé", "a", ""} {
+		f.handleKey(tea.KeyMsg{Type: tea.KeyBackspace})
+		if got := f.values[0]; got != want {
+			t.Fatalf("backspace value = %q, want %q", got, want)
+		}
+	}
+}
+
+func TestSleepUpdateRejectsDayChange(t *testing.T) {
+	m := tuiModel{
+		mode:        modeForm,
+		formPurpose: "sleep_update",
+		f: newForm("Update sleep checkin", sleepUpdateFieldLabels,
+			[]string{"2", "7", "8", "7", "2026-12-18", ""}),
+	}
+	m.f.ctxLabel = "2026-12-17"
+
+	next, _ := m.submitSleepSave()
+	got, ok := next.(tuiModel)
+	if !ok {
+		t.Fatalf("submitSleepSave returned %T", next)
+	}
+	if got.mode != modeForm || got.f.errMsg == "" {
+		t.Fatalf("day change should keep form open with an error, mode=%v err=%q", got.mode, got.f.errMsg)
+	}
+}

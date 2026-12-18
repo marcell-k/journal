@@ -112,9 +112,10 @@ func (s *Store) StartBlock(projectID int64, outcome, contextReload string, now t
 		return 0, 0, err
 	}
 	res, err := tx.Exec(
-		`INSERT INTO blocks (date, block_num, day, project_id, outcome, context_reload)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO blocks (date, block_num, day, project_id, outcome, context_reload, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		date, nextNum, day, projectID, outcome, contextReload,
+		now.UTC().Format(util.TimestampLayout),
 	)
 	if err != nil {
 		return 0, 0, err

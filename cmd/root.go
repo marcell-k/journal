@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/marcell-k/journal-tui/internal/config"
@@ -26,8 +25,10 @@ var st *store.Store
 var appCfg config.Config
 
 var rootCmd = &cobra.Command{
-	Use:   "journal",
-	Short: "Personal 1.5hr block journal",
+	Use:           "journal",
+	Short:         "Personal 1.5hr block journal",
+	SilenceUsage:  true,
+	SilenceErrors: true,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := config.Load()
 		if err != nil {
@@ -53,35 +54,26 @@ var rootCmd = &cobra.Command{
 // Execute runs the root command; call from main.go.
 func Execute() {
 	if err := rootCmd.Execute(); err != nil {
-		fmt.Println(err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func askInt(reader *bufio.Reader, prompt string, min, max int) int {
-	for {
-		fmt.Printf("%s (%d-%d): ", prompt, min, max)
-		text, _ := reader.ReadString('\n')
-		text = strings.TrimSpace(text)
-
-		val, err := strconv.Atoi(text)
-		if err != nil {
-			fmt.Println("Not a number, try again.")
-			continue
-		}
-		if val < min || val > max {
-			fmt.Printf("Must be between %d and %d, try again.\n", min, max)
-			continue
-		}
-		return val
+// readLine reads one line from reader, exiting on EOF instead of looping on
+// empty input forever.
+func readLine(reader *bufio.Reader) string {
+	text, err := reader.ReadString('\n')
+	if err != nil && text == "" {
+		fmt.Fprintln(os.Stderr, "\ninput closed")
+		os.Exit(1)
 	}
+	return strings.TrimSpace(text)
 }
 
 func askRequired(reader *bufio.Reader, prompt string) string {
 	for {
 		fmt.Print(prompt + ": ")
-		text, _ := reader.ReadString('\n')
-		text = strings.TrimSpace(text)
+		text := readLine(reader)
 		if text != "" {
 			return text
 		}
@@ -91,6 +83,5 @@ func askRequired(reader *bufio.Reader, prompt string) string {
 
 func askOptional(reader *bufio.Reader, prompt string) string {
 	fmt.Print(prompt + " (leave blank to skip): ")
-	text, _ := reader.ReadString('\n')
-	return strings.TrimSpace(text)
+	return readLine(reader)
 }
