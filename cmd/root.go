@@ -8,8 +8,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/marcell-k/journal-tui/internal/config"
 	"github.com/marcell-k/journal-tui/internal/db"
 	"github.com/marcell-k/journal-tui/internal/store"
+	"github.com/marcell-k/journal-tui/internal/util"
 
 	"github.com/spf13/cobra"
 )
@@ -20,12 +22,22 @@ var conn *sql.DB
 // st is the shared data-access layer for commands.
 var st *store.Store
 
+// appCfg is the loaded configuration for the current command invocation.
+var appCfg config.Config
+
 var rootCmd = &cobra.Command{
 	Use:   "journal",
 	Short: "Personal 1.5hr block journal",
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-		var err error
-		conn, err = db.Open("./journal.db")
+		cfg, err := config.Load()
+		if err != nil {
+			return err
+		}
+		if err := util.SetDisplayLocation(cfg.Timezone); err != nil {
+			return fmt.Errorf("invalid timezone %q: %w", cfg.Timezone, err)
+		}
+		appCfg = cfg
+		conn, err = db.Open(cfg.DBPath)
 		if err == nil {
 			st = store.New(conn)
 		}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/marcell-k/journal-tui/internal/config"
 	"github.com/marcell-k/journal-tui/internal/store"
 	"github.com/marcell-k/journal-tui/internal/util"
 
@@ -31,7 +32,9 @@ const (
 const weeksToShow = 3
 const trendDaysToShow = weeksToShow * 7
 
-const notesDir = "notes"
+var notesDir = config.DefaultNotesDir
+var notesEditor = config.DefaultEditor
+
 const notePreviewLines = 15
 
 var tabNames = [tabCount]string{"Blocks", "Goals", "Wellness", "Projects", "Metrics"}
@@ -43,7 +46,11 @@ func openNoteEditor(projectID int) tea.Cmd {
 		return func() tea.Msg { return notesEditorMsg{err: err} }
 	}
 	path := filepath.Join(notesDir, fmt.Sprintf("%d.md", projectID))
-	c := exec.Command("nvim", path)
+	parts := strings.Fields(notesEditor)
+	if len(parts) == 0 {
+		parts = []string{config.DefaultEditor}
+	}
+	c := exec.Command(parts[0], append(parts[1:], path)...)
 	return tea.ExecProcess(c, func(err error) tea.Msg {
 		return notesEditorMsg{err: err}
 	})
@@ -365,10 +372,16 @@ type tuiBlockDetail struct {
 var tuiDB *sql.DB
 var tuiStore *store.Store
 
-// Run starts the TUI using the provided database connection.
-func Run(db *sql.DB) error {
+// Run starts the TUI using the provided database connection and config.
+func Run(db *sql.DB, cfg config.Config) error {
 	tuiDB = db
 	tuiStore = store.New(db)
+	if cfg.NotesDir != "" {
+		notesDir = cfg.NotesDir
+	}
+	if cfg.Editor != "" {
+		notesEditor = cfg.Editor
+	}
 	m, err := newTUIModel()
 	if err != nil {
 		return err

@@ -10,6 +10,36 @@ file (`journal.db`) — no accounts, no syncing, no cloud.
 go build -o journal .
 ```
 
+## Configuration
+
+Settings are read from `<user config dir>/journal/config.json` (on macOS
+`~/Library/Application Support/journal/config.json`, on Linux usually
+`~/.config/journal/config.json`). Override the path with `JOURNAL_CONFIG`.
+
+```json
+{
+  "timezone": "Europe/Berlin",
+  "db_path": "./journal.db",
+  "notes_dir": "notes",
+  "editor": "nvim"
+}
+```
+
+All fields are optional:
+
+| Key | Env override | Default | Description |
+|---|---|---|---|
+| `timezone` | `JOURNAL_TZ` | `Europe/Berlin` | IANA timezone used for calendar days, weeks, and displayed timestamps. |
+| `db_path` | `JOURNAL_DB` | `./journal.db` | SQLite database path. |
+| `notes_dir` | `JOURNAL_NOTES_DIR` | `notes` | Where project note markdown files live. |
+| `editor` | `JOURNAL_EDITOR` | `nvim` | Editor command used to open notes (extra args allowed, e.g. `"code --wait"`). |
+
+Environment variables override config file values. Invalid config files or
+timezones fail with a clear error.
+
+The database schema is created automatically on open; changing the timezone
+later does not rewrite historical blocks.
+
 ## The easy way: `journal tui`
 
 Run `journal tui` and you get a full dashboard — blocks, goals, sleep,

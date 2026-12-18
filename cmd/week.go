@@ -20,10 +20,10 @@ var weekCmd = &cobra.Command{
 
 		fmt.Println("\n=== Blocks ===")
 		blockRows, err := conn.Query(
-			`SELECT date, block_num, outcome, focus_quality, next_step
+			`SELECT CAST(date AS TEXT), block_num, COALESCE(outcome, ''), focus_quality, COALESCE(next_step, '')
 			 FROM blocks
-			 WHERE date >= ?
-			 ORDER BY date, block_num`,
+			 WHERE CAST(date AS TEXT) >= ?
+			 ORDER BY CAST(date AS TEXT), block_num`,
 			weekStart,
 		)
 		if err != nil {
@@ -42,7 +42,7 @@ var weekCmd = &cobra.Command{
 			if focus != nil {
 				focusStr = fmt.Sprintf("%.1f", *focus)
 			}
-			fmt.Printf("%s #%d  focus:%s  %s  -> next: %s\n", date, blockNum, focusStr, outcome, nextStep)
+			fmt.Printf("%s #%d  focus:%s  %s  -> next: %s\n", util.DateOnly(date), blockNum, focusStr, outcome, nextStep)
 		}
 		if err := blockRows.Err(); err != nil {
 			return err

@@ -10,7 +10,7 @@ var tuiCmd = &cobra.Command{
 	Use:   "tui",
 	Short: "Launch the full-screen dashboard (blocks, goals, sleep, projects, metrics)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return tui.Run(conn)
+		return tui.Run(conn, appCfg)
 	},
 }
 
