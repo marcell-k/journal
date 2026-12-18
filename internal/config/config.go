@@ -6,44 +6,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 )
 
 const (
 	DefaultTimezone = "Europe/Berlin"
+	DefaultDBPath   = "./journal.db"
+	DefaultNotesDir = "notes"
 	DefaultEditor   = "nvim"
 )
-
-// dataDir returns the journal data directory: $XDG_DATA_HOME/journal, or the
-// platform equivalent (~/Library/Application Support/journal on macOS,
-// ~/.local/share/journal elsewhere).
-func dataDir() string {
-	if dir := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); dir != "" {
-		return filepath.Join(dir, "journal")
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "."
-	}
-	if runtime.GOOS == "darwin" {
-		return filepath.Join(home, "Library", "Application Support", "journal")
-	}
-	return filepath.Join(home, ".local", "share", "journal")
-}
-
-// DefaultDBPath returns the default SQLite file location under the user data
-// directory so the database does not depend on the current working directory.
-func DefaultDBPath() string {
-	return filepath.Join(dataDir(), "journal.db")
-}
-
-// DefaultNotesDir returns the default project notes directory under the user
-// data directory.
-func DefaultNotesDir() string {
-	return filepath.Join(dataDir(), "notes")
-}
 
 // Config holds user-configurable settings. Values come from (in order of
 // precedence): built-in defaults, the config file, then environment overrides.
@@ -57,8 +29,8 @@ type Config struct {
 func defaultConfig() Config {
 	return Config{
 		Timezone: DefaultTimezone,
-		DBPath:   DefaultDBPath(),
-		NotesDir: DefaultNotesDir(),
+		DBPath:   DefaultDBPath,
+		NotesDir: DefaultNotesDir,
 		Editor:   DefaultEditor,
 	}
 }
@@ -103,10 +75,10 @@ func Load() (Config, error) {
 		cfg.Timezone = DefaultTimezone
 	}
 	if cfg.DBPath == "" {
-		cfg.DBPath = DefaultDBPath()
+		cfg.DBPath = DefaultDBPath
 	}
 	if cfg.NotesDir == "" {
-		cfg.NotesDir = DefaultNotesDir()
+		cfg.NotesDir = DefaultNotesDir
 	}
 	if cfg.Editor == "" {
 		cfg.Editor = DefaultEditor

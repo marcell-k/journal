@@ -27,8 +27,6 @@ func Open(path string) (*sql.DB, error) {
 	if strings.ContainsRune(path, '?') {
 		sep = "&"
 	}
-	// busy_timeout is already defaulted to 5000 by glebarez/go-sqlite, but
-	// keep it explicit so the intent survives a driver change.
 	dsn := path + sep + "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 
 	conn, err := sql.Open("sqlite", dsn)

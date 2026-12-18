@@ -42,7 +42,7 @@ const (
 const weeksToShow = 3
 const trendDaysToShow = weeksToShow * 7
 
-var notesDir = config.DefaultNotesDir()
+var notesDir = config.DefaultNotesDir
 var notesEditor = config.DefaultEditor
 
 const notePreviewLines = 15

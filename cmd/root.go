@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/marcell-k/journal-tui/internal/config"
@@ -25,10 +26,8 @@ var st *store.Store
 var appCfg config.Config
 
 var rootCmd = &cobra.Command{
-	Use:           "journal",
-	Short:         "Personal 1.5hr block journal",
-	SilenceUsage:  true,
-	SilenceErrors: true,
+	Use:   "journal",
+	Short: "Personal 1.5hr block journal",
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := config.Load()
 		if err != nil {
@@ -54,7 +53,7 @@ var rootCmd = &cobra.Command{
 // Execute runs the root command; call from main.go.
 func Execute() {
 	if err := rootCmd.Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Println(err)
 		os.Exit(1)
 	}
 }
@@ -68,6 +67,24 @@ func readLine(reader *bufio.Reader) string {
 		os.Exit(1)
 	}
 	return strings.TrimSpace(text)
+}
+
+func askInt(reader *bufio.Reader, prompt string, min, max int) int {
+	for {
+		fmt.Printf("%s (%d-%d): ", prompt, min, max)
+		text := readLine(reader)
+
+		val, err := strconv.Atoi(text)
+		if err != nil {
+			fmt.Println("Not a number, try again.")
+			continue
+		}
+		if val < min || val > max {
+			fmt.Printf("Must be between %d and %d, try again.\n", min, max)
+			continue
+		}
+		return val
+	}
 }
 
 func askRequired(reader *bufio.Reader, prompt string) string {

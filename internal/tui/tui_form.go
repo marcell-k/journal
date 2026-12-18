@@ -5,7 +5,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/marcell-k/journal-tui/internal/util"
 
@@ -73,8 +72,7 @@ func (f *form) handleKey(msg tea.KeyMsg) (submitted bool) {
 	switch msg.String() {
 	case "backspace":
 		if s := f.values[f.field]; len(s) > 0 {
-			_, n := utf8.DecodeLastRuneInString(s)
-			f.values[f.field] = s[:len(s)-n]
+			f.values[f.field] = s[:len(s)-1]
 		}
 	case "tab", "down":
 		f.field = (f.field + 1) % len(f.labels)

@@ -200,7 +200,7 @@ func (m tuiModel) helpLine() string {
 	case tabSleep:
 		return "?: help  •  ctrl+n/b: switch section  •  ↑↓/jk: move  •  n: new  •  u: update  •  d: delete  •  r: reload  •  q: quit"
 	case tabProjects:
-		return "?: help  •  ctrl+n/b: switch section  •  ↑↓/jk: move  •  enter: edit project notes  •  n: new  •  u: rename  •  d: delete  •  r: reload  •  q: quit"
+		return "?: help  •  ctrl+n/b: switch section  •  ↑↓/jk: move  •  enter: edit notes in nvim  •  n: new  •  u: rename  •  d: delete  •  r: reload  •  q: quit"
 	default:
 		return "?: help  •  ctrl+n/b: switch section  •  r: reload  •  q: quit"
 	}

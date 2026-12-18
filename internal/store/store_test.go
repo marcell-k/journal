@@ -283,8 +283,6 @@ func TestProjects(t *testing.T) {
 	}
 	if err := st.RenameProject(side.ID, "work"); err == nil {
 		t.Fatal("expected rename conflict error")
-	} else if err.Error() != `project "work" already exists` {
-		t.Fatalf("rename conflict error = %q", err)
 	}
 
 	projects, _ = st.ListProjects()

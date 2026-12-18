@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	_ "time/tzdata"
 )
 
 func clearEnv(t *testing.T) {
@@ -14,8 +13,6 @@ func clearEnv(t *testing.T) {
 	t.Setenv("JOURNAL_DB", "")
 	t.Setenv("JOURNAL_NOTES_DIR", "")
 	t.Setenv("JOURNAL_EDITOR", "")
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
 }
 
 func TestLoadDefaults(t *testing.T) {
@@ -26,12 +23,9 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load defaults: %v", err)
 	}
-	if cfg.Timezone != DefaultTimezone || cfg.DBPath != DefaultDBPath() ||
-		cfg.NotesDir != DefaultNotesDir() || cfg.Editor != DefaultEditor {
+	if cfg.Timezone != DefaultTimezone || cfg.DBPath != DefaultDBPath ||
+		cfg.NotesDir != DefaultNotesDir || cfg.Editor != DefaultEditor {
 		t.Fatalf("unexpected defaults: %+v", cfg)
-	}
-	if !filepath.IsAbs(cfg.DBPath) {
-		t.Fatalf("default db_path should be absolute: %q", cfg.DBPath)
 	}
 }
 
