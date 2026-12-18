@@ -2,11 +2,11 @@ package cmd
 
 import (
 	"bufio"
-	"database/sql"
 	"fmt"
 	"os"
+	"time"
 
-	"github.com/marcell-k/journal-tui/internal/util"
+	"github.com/marcell-k/journal-tui/internal/store"
 
 	"github.com/spf13/cobra"
 )
@@ -15,18 +15,15 @@ var startCmd = &cobra.Command{
 	Use:   "start",
 	Short: "Start a new block",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		reader := bufio.NewReader(os.Stdin)
-		var openID int
-		err := conn.QueryRow(
-			`SELECT id FROM blocks WHERE closed_at IS NULL ORDER BY id DESC LIMIT 1`,
-		).Scan(&openID)
-		if err != nil && err != sql.ErrNoRows {
+		open, err := st.OpenBlock()
+		if err != nil {
 			return err
 		}
-		if err == nil {
-			return fmt.Errorf("block id=%d is still open — run 'journal close' first", openID)
+		if open != nil {
+			return &store.BlockStillOpenError{ID: open.ID}
 		}
 
+		reader := bufio.NewReader(os.Stdin)
 		projectID, err := selectProject(reader)
 		if err != nil {
 			return err
@@ -35,32 +32,10 @@ var startCmd = &cobra.Command{
 		outcome := askRequired(reader, "Outcome")
 		contextReload := askRequired(reader, "Context reload")
 
-		today, todayName := util.DayOf(util.Now())
-
-		var nextNum int
-		err = conn.QueryRow(
-			`SELECT COALESCE(MAX(block_num), 0) + 1 FROM blocks WHERE date = ?`,
-			today,
-		).Scan(&nextNum)
+		id, nextNum, err := st.StartBlock(projectID, outcome, contextReload, time.Time{})
 		if err != nil {
 			return err
 		}
-
-		res, err := conn.Exec(
-			`INSERT INTO blocks (date, block_num, day, project_id, outcome, context_reload)
-			 VALUES (?, ?, ?, ?, ?, ?)`,
-			today,
-			nextNum,
-			todayName,
-			projectID,
-			outcome,
-			contextReload,
-		)
-		if err != nil {
-			return err
-		}
-
-		id, _ := res.LastInsertId()
 		fmt.Printf("Block #%d started (id=%d)\n", nextNum, id)
 		return nil
 	},

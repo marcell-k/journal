@@ -231,28 +231,19 @@ func previousBlockHint(projectID int) string {
 }
 
 func loadOpenBlock() (*openBlockInfo, error) {
-	var ob openBlockInfo
-	var project sql.NullString
-	var createdAt string
-	err := tuiDB.QueryRow(`
-		SELECT b.block_num, b.outcome, p.name, b.block_type, b.created_at
-		FROM blocks b LEFT JOIN projects p ON p.id = b.project_id
-		WHERE b.closed_at IS NULL
-		ORDER BY b.id DESC LIMIT 1`,
-	).Scan(&ob.blockNum, &ob.outcome, &project, &ob.blockType, &createdAt)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
+	open, err := tuiStore.OpenBlock()
+	if err != nil || open == nil {
 		return nil, err
 	}
-	ob.project = "-"
-	if project.Valid {
-		ob.project = project.String
+	ob := openBlockInfo{
+		blockNum:  open.BlockNum,
+		outcome:   open.Outcome,
+		project:   open.Project,
+		blockType: open.BlockType,
 	}
-	t, perr := time.ParseInLocation("2006-01-02 15:04:05", createdAt, time.UTC)
+	t, perr := time.ParseInLocation(util.TimestampLayout, open.CreatedAt, time.UTC)
 	if perr != nil {
-		if t2, perr2 := time.Parse(time.RFC3339, createdAt); perr2 == nil {
+		if t2, perr2 := time.Parse(time.RFC3339, open.CreatedAt); perr2 == nil {
 			t = t2
 		} else {
 			t = util.Now().UTC()
@@ -324,14 +315,7 @@ func rangeDates(start string, numDays int) []string {
 }
 
 func firstWeekStart() (string, error) {
-	var s sql.NullString
-	if err := tuiDB.QueryRow(`SELECT MIN(week_start) FROM weekly_goals`).Scan(&s); err != nil {
-		return "", err
-	}
-	if !s.Valid {
-		return "", nil
-	}
-	return s.String, nil
+	return tuiStore.FirstGoalWeekStart()
 }
 
 func weekNumFor(weekStart, firstStart string) int {
@@ -351,71 +335,53 @@ func loadGoalWeek(weekStart string, num int) (goalsWeek, error) {
 		w.days[i] = goalsDay{name: name, date: dates[i]}
 	}
 
-	rows, err := tuiDB.Query(
-		`SELECT id, day, goal, done, COALESCE(sort_order, id) FROM weekly_goals WHERE week_start = ? ORDER BY COALESCE(sort_order, id)`,
-		weekStart,
-	)
+	goals, err := tuiStore.GoalsForWeek(weekStart)
 	if err != nil {
 		return w, err
 	}
-	defer rows.Close()
-
-	n := 0
-	for rows.Next() {
-		n++
-		var g tuiGoal
-		if err := rows.Scan(&g.id, &g.day, &g.goal, &g.done, &g.order); err != nil {
-			return w, err
+	for i, sg := range goals {
+		g := tuiGoal{
+			id:    int(sg.ID),
+			num:   i + 1,
+			day:   sg.Day,
+			goal:  sg.Goal,
+			done:  sg.Done,
+			order: int(sg.SortOrder),
 		}
-		g.num = n
-		for i, name := range dayOrder {
+		for j, name := range dayOrder {
 			if name == g.day {
-				w.days[i].goals = append(w.days[i].goals, g)
+				w.days[j].goals = append(w.days[j].goals, g)
 				break
 			}
 		}
 	}
-	return w, rows.Err()
+	return w, nil
 }
 
 func loadTUISleep(weekStart string) ([]tuiSleep, error) {
-	rows, err := tuiDB.Query(
-		`SELECT date, sleep_hours, sleep_quality, feel, water_intake, notes FROM daily_checkin WHERE date >= ? ORDER BY date DESC`,
-		weekStart,
-	)
+	checkins, err := tuiStore.CheckinsSince(weekStart)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
 	var out []tuiSleep
-	for rows.Next() {
-		var s tuiSleep
-		var rawDate string
-		var water sql.NullFloat64
-		var notes sql.NullString
-		if err := rows.Scan(&rawDate, &s.hours, &s.quality, &s.feel, &water, &notes); err != nil {
-
-			return nil, err
+	for _, c := range checkins {
+		s := tuiSleep{
+			date:    util.DateOnly(c.Date),
+			hours:   c.SleepHours,
+			quality: c.SleepQuality,
+			feel:    c.Feel,
+			notes:   c.Notes,
 		}
-		if water.Valid {
-			s.water = water.Float64
+		if c.Water != nil {
+			s.water = *c.Water
 			s.hasWater = true
 		}
-		if notes.Valid {
-			s.notes = notes.String
-		}
-		day := rawDate
-		if t, err := time.Parse(time.RFC3339, rawDate); err == nil {
-			day = t.Format("2006-01-02")
-			s.weekday = t.Format("Mon")
-		} else if t, err := time.Parse("2006-01-02", rawDate); err == nil {
+		if t, err := time.Parse(util.DateLayout, s.date); err == nil {
 			s.weekday = t.Format("Mon")
 		}
-		s.date = day
 		out = append(out, s)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func loadTUIMetrics(weekStart string) ([]tuiMetric, error) {
@@ -445,75 +411,45 @@ func loadTUIMetrics(weekStart string) ([]tuiMetric, error) {
 }
 
 func loadTUIProjects() ([]tuiProject, error) {
-	// Hint is the latest block's next step, falling back to its outcome. Looking
-	// at the latest block only keeps older next steps from showing up as stale.
-	rows, err := tuiDB.Query(`
-		SELECT p.id, p.name,
-		       COALESCE(NULLIF(TRIM(b.next_step), ''), b.outcome)
-		FROM projects p
-		LEFT JOIN blocks b ON b.id = (
-			SELECT MAX(id) FROM blocks WHERE project_id = p.id
-		)
-		ORDER BY p.id`)
+	projects, err := tuiStore.ListProjects()
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	var out []tuiProject
-	for rows.Next() {
-		var p tuiProject
-		var hint sql.NullString
-		if err := rows.Scan(&p.id, &p.name, &hint); err != nil {
-			return nil, err
-		}
-		if hint.Valid {
-			p.hint = hint.String
-		}
-		out = append(out, p)
+	out := make([]tuiProject, 0, len(projects))
+	for _, p := range projects {
+		out = append(out, tuiProject{id: int(p.ID), name: p.Name, hint: p.Hint})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func loadBlockDetail(id int) (tuiBlockDetail, error) {
-	var d tuiBlockDetail
-	var project sql.NullString
-	var outcome, contextReload sql.NullString
-	var deliverable, doneNotes, notDoneNotes, nextStep, filesLinks, tweak sql.NullString
-	var focus sql.NullFloat64
-	var closedAt sql.NullString
-
-	err := tuiDB.QueryRow(`
-		SELECT b.id, b.date, b.block_num, b.day, p.name, b.outcome, b.context_reload,
-		       b.deliverable, b.done_notes, b.not_done_notes, b.next_step, b.files_links,
-		       b.focus_quality, b.tweak, b.created_at, b.closed_at, b.block_type
-		FROM blocks b LEFT JOIN projects p ON p.id = b.project_id
-		WHERE b.id = ?`, id,
-	).Scan(&d.id, &d.date, &d.blockNum, &d.day, &project, &outcome, &contextReload,
-		&deliverable, &doneNotes, &notDoneNotes, &nextStep, &filesLinks,
-		&focus, &tweak, &d.createdAt, &closedAt, &d.blockType)
+	bd, err := tuiStore.BlockDetail(int64(id))
 	if err != nil {
-		return d, err
+		return tuiBlockDetail{}, err
 	}
-
-	d.project = "-"
-	if project.Valid {
-		d.project = project.String
+	d := tuiBlockDetail{
+		id:            int(bd.ID),
+		blockNum:      bd.BlockNum,
+		date:          bd.Date,
+		day:           bd.Day,
+		project:       bd.Project,
+		outcome:       util.NullOr(bd.Outcome),
+		contextReload: util.NullOr(bd.ContextReload),
+		deliverable:   util.NullOr(bd.Deliverable),
+		doneNotes:     util.NullOr(bd.DoneNotes),
+		notDoneNotes:  util.NullOr(bd.NotDoneNotes),
+		nextStep:      util.NullOr(bd.NextStep),
+		filesLinks:    util.NullOr(bd.FilesLinks),
+		tweak:         util.NullOr(bd.Tweak),
+		blockType:     bd.BlockType,
+		createdAt:     bd.CreatedAt,
 	}
-	d.outcome = util.NullOr(outcome)
-	d.contextReload = util.NullOr(contextReload)
-	d.deliverable = util.NullOr(deliverable)
-	d.doneNotes = util.NullOr(doneNotes)
-	d.notDoneNotes = util.NullOr(notDoneNotes)
-	d.nextStep = util.NullOr(nextStep)
-	d.filesLinks = util.NullOr(filesLinks)
-	d.tweak = util.NullOr(tweak)
-	if focus.Valid {
-		f := focus.Float64
+	if bd.FocusQuality.Valid {
+		f := bd.FocusQuality.Float64
 		d.focus = &f
 	}
-	if closedAt.Valid {
-		c := closedAt.String
+	if bd.ClosedAt.Valid {
+		c := bd.ClosedAt.String
 		d.closedAt = &c
 	}
 	return d, nil

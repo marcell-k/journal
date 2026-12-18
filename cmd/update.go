@@ -2,9 +2,10 @@ package cmd
 
 import (
 	"bufio"
-	"database/sql"
 	"fmt"
 	"os"
+
+	"github.com/marcell-k/journal-tui/internal/store"
 
 	"github.com/spf13/cobra"
 )
@@ -13,17 +14,13 @@ var updateCmd = &cobra.Command{
 	Use:   "update",
 	Short: "Update done notes / files-links on the currently open block, mid-session",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		var id int
-		var blockNum int
-		err := conn.QueryRow(
-			`SELECT id, block_num FROM blocks WHERE closed_at IS NULL ORDER BY id DESC LIMIT 1`,
-		).Scan(&id, &blockNum)
-		if err == sql.ErrNoRows {
-			fmt.Println("No open block found. Run 'journal start' first.")
-			return nil
-		}
+		open, err := st.OpenBlock()
 		if err != nil {
 			return err
+		}
+		if open == nil {
+			fmt.Println("No open block found. Run 'journal start' first.")
+			return nil
 		}
 
 		reader := bufio.NewReader(os.Stdin)
@@ -36,53 +33,16 @@ var updateCmd = &cobra.Command{
 			fmt.Println("Nothing entered, no changes made.")
 			return nil
 		}
-		tx, err := conn.Begin()
+		err = st.AppendBlockFields(open.ID, store.BlockAppend{
+			DoneNotes:   doneNotes,
+			Deliverable: deliverable,
+			FilesLinks:  filesLinks,
+		})
 		if err != nil {
 			return err
 		}
-		defer tx.Rollback()
 
-		if doneNotes != "" {
-			_, err = tx.Exec(
-				`UPDATE blocks SET done_notes = CASE
-					WHEN done_notes IS NULL OR done_notes = '' THEN ?
-					ELSE done_notes || ' | ' || ?
-				 END WHERE id = ?`,
-				doneNotes, doneNotes, id,
-			)
-			if err != nil {
-				return err
-			}
-		}
-		if deliverable != "" {
-			_, err = tx.Exec(
-				`UPDATE blocks SET deliverable = CASE
-					WHEN deliverable IS NULL OR deliverable = '' THEN ?
-					ELSE deliverable || ' | ' || ?
-				 END WHERE id = ?`,
-				deliverable, deliverable, id,
-			)
-			if err != nil {
-				return err
-			}
-		}
-		if filesLinks != "" {
-			_, err = tx.Exec(
-				`UPDATE blocks SET files_links = CASE
-					WHEN files_links IS NULL OR files_links = '' THEN ?
-					ELSE files_links || ' | ' || ?
-				 END WHERE id = ?`,
-				filesLinks, filesLinks, id,
-			)
-			if err != nil {
-				return err
-			}
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-
-		fmt.Printf("Block #%d updated (id=%d)\n", blockNum, id)
+		fmt.Printf("Block #%d updated (id=%d)\n", open.BlockNum, open.ID)
 		return nil
 	},
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/marcell-k/journal-tui/internal/store"
 	"github.com/marcell-k/journal-tui/internal/util"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -362,10 +363,12 @@ type tuiBlockDetail struct {
 // ---------- model ----------
 
 var tuiDB *sql.DB
+var tuiStore *store.Store
 
 // Run starts the TUI using the provided database connection.
 func Run(db *sql.DB) error {
 	tuiDB = db
+	tuiStore = store.New(db)
 	m, err := newTUIModel()
 	if err != nil {
 		return err

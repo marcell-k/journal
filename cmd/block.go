@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"database/sql"
 	"fmt"
+	"github.com/marcell-k/journal-tui/internal/store"
 	"github.com/marcell-k/journal-tui/internal/util"
 	"os"
 	"strconv"
@@ -38,22 +39,9 @@ var blockReassignCmd = &cobra.Command{
 			return fmt.Errorf("project id must be an integer, got %q", args[1])
 		}
 
-		var projectName string
-		err = conn.QueryRow(`SELECT name FROM projects WHERE id = ?`, projectID).Scan(&projectName)
-		if err == sql.ErrNoRows {
-			return fmt.Errorf("no project with id %d — run 'journal project list'", projectID)
-		}
+		projectName, err := st.ReassignBlock(int64(blockID), int64(projectID))
 		if err != nil {
 			return err
-		}
-
-		res, err := conn.Exec(`UPDATE blocks SET project_id = ? WHERE id = ?`, projectID, blockID)
-		if err != nil {
-			return err
-		}
-		rows, _ := res.RowsAffected()
-		if rows == 0 {
-			return fmt.Errorf("no block with id %d", blockID)
 		}
 
 		fmt.Printf("Block id=%d reassigned to project %q (id=%d)\n", blockID, projectName, projectID)
@@ -71,21 +59,17 @@ var blockUpdateCmd = &cobra.Command{
 			return fmt.Errorf("block id must be an integer, got %q", args[0])
 		}
 
-		var blockNum int
-		var outcome, contextReload, deliverable, doneNotes sql.NullString
-		var notDoneNotes, nextStep, filesLinks, tweak sql.NullString
-		err = conn.QueryRow(
-			`SELECT block_num, outcome, context_reload, deliverable, done_notes,
-			        not_done_notes, next_step, files_links, tweak
-			 FROM blocks WHERE id = ?`, id,
-		).Scan(&blockNum, &outcome, &contextReload, &deliverable, &doneNotes,
-			&notDoneNotes, &nextStep, &filesLinks, &tweak)
+		detail, err := st.BlockDetail(int64(id))
 		if err == sql.ErrNoRows {
 			return fmt.Errorf("no block with id %d", id)
 		}
 		if err != nil {
 			return err
 		}
+		blockNum := detail.BlockNum
+		outcome, contextReload, deliverable := detail.Outcome, detail.ContextReload, detail.Deliverable
+		doneNotes, notDoneNotes, nextStep := detail.DoneNotes, detail.NotDoneNotes, detail.NextStep
+		filesLinks, tweak := detail.FilesLinks, detail.Tweak
 
 		reader := bufio.NewReader(os.Stdin)
 		askField := func(label string, cur *sql.NullString) bool {
@@ -128,14 +112,23 @@ var blockUpdateCmd = &cobra.Command{
 			return nil
 		}
 
-		_, err = conn.Exec(
-			`UPDATE blocks
-			 SET outcome = ?, context_reload = ?, deliverable = ?, done_notes = ?,
-			     not_done_notes = ?, next_step = ?, files_links = ?, tweak = ?
-			 WHERE id = ?`,
-			outcome, contextReload, deliverable, doneNotes,
-			notDoneNotes, nextStep, filesLinks, tweak, id,
-		)
+		strPtr := func(v sql.NullString) *string {
+			if !v.Valid {
+				return nil
+			}
+			s := v.String
+			return &s
+		}
+		err = st.UpdateBlockFields(int64(id), store.BlockUpdate{
+			Outcome:       strPtr(outcome),
+			ContextReload: strPtr(contextReload),
+			Deliverable:   strPtr(deliverable),
+			DoneNotes:     strPtr(doneNotes),
+			NotDoneNotes:  strPtr(notDoneNotes),
+			NextStep:      strPtr(nextStep),
+			FilesLinks:    strPtr(filesLinks),
+			Tweak:         strPtr(tweak),
+		})
 		if err != nil {
 			return err
 		}
@@ -305,24 +298,7 @@ var blockShowCmd = &cobra.Command{
 			return fmt.Errorf("block id must be an integer, got %q", args[0])
 		}
 
-		var date, day string
-		var outcome, contextReload sql.NullString
-		var project sql.NullString
-		var deliverable, doneNotes, notDoneNotes, nextStep, filesLinks, tweak sql.NullString
-		var focus sql.NullFloat64
-		var createdAt string
-		var closedAt sql.NullString
-		var blockNum int
-
-		err = conn.QueryRow(`
-			SELECT b.date, b.block_num, b.day, p.name, b.outcome, b.context_reload,
-			       b.deliverable, b.done_notes, b.not_done_notes, b.next_step, b.files_links,
-			       b.focus_quality, b.tweak, b.created_at, b.closed_at
-			FROM blocks b LEFT JOIN projects p ON p.id = b.project_id
-			WHERE b.id = ?`, id,
-		).Scan(&date, &blockNum, &day, &project, &outcome, &contextReload,
-			&deliverable, &doneNotes, &notDoneNotes, &nextStep, &filesLinks,
-			&focus, &tweak, &createdAt, &closedAt)
+		d, err := st.BlockDetail(int64(id))
 		if err == sql.ErrNoRows {
 			return fmt.Errorf("no block with id %d", id)
 		}
@@ -334,42 +310,37 @@ var blockShowCmd = &cobra.Command{
 			fmt.Printf("%-16s %s\n", label+":", util.NullOr(v))
 		}
 
-		projName := "-"
-		if project.Valid {
-			projName = project.String
-		}
-
-		fmt.Printf("Block #%d (id=%d) — %s (%s)\n", blockNum, id, util.DateOnly(date), day)
-		fmt.Printf("%-16s %s\n", "Project:", projName)
-		fmt.Printf("%-16s %s\n", "Outcome:", util.NullOr(outcome))
-		fmt.Printf("%-16s %s\n", "Context reload:", util.NullOr(contextReload))
-		printField("Deliverable", deliverable)
-		printField("Done", doneNotes)
-		printField("Not done", notDoneNotes)
-		printField("Next step", nextStep)
-		printField("Files/links", filesLinks)
+		fmt.Printf("Block #%d (id=%d) — %s (%s)\n", d.BlockNum, id, util.DateOnly(d.Date), d.Day)
+		fmt.Printf("%-16s %s\n", "Project:", d.Project)
+		fmt.Printf("%-16s %s\n", "Outcome:", util.NullOr(d.Outcome))
+		fmt.Printf("%-16s %s\n", "Context reload:", util.NullOr(d.ContextReload))
+		printField("Deliverable", d.Deliverable)
+		printField("Done", d.DoneNotes)
+		printField("Not done", d.NotDoneNotes)
+		printField("Next step", d.NextStep)
+		printField("Files/links", d.FilesLinks)
 		focusStr := "-"
-		if focus.Valid {
-			focusStr = strconv.FormatFloat(focus.Float64, 'f', 1, 64)
+		if d.FocusQuality.Valid {
+			focusStr = strconv.FormatFloat(d.FocusQuality.Float64, 'f', 1, 64)
 		}
 		fmt.Printf("%-16s %s\n", "Focus quality:", focusStr)
-		printField("Tweak", tweak)
+		printField("Tweak", d.Tweak)
 		status := "open"
-		if closedAt.Valid {
-			closedDisplay := util.FormatLocalTimestamp(closedAt.String, util.DateTimeLayout)
+		if d.ClosedAt.Valid {
+			closedDisplay := util.FormatLocalTimestamp(d.ClosedAt.String, util.DateTimeLayout)
 			status = "closed at " + closedDisplay
 		}
 		durationStr := "-"
-		if closedAt.Valid {
-			ct, err1 := util.ParseTimestamp(createdAt)
-			ct2, err2 := util.ParseTimestamp(closedAt.String)
+		if d.ClosedAt.Valid {
+			ct, err1 := util.ParseTimestamp(d.CreatedAt)
+			ct2, err2 := util.ParseTimestamp(d.ClosedAt.String)
 			if err1 == nil && err2 == nil {
 				durationStr = util.FormatDuration(ct2.Sub(ct))
 			}
 		}
 		fmt.Printf("%-16s %s\n", "Duration:", durationStr)
 		fmt.Printf("%-16s %s\n", "Status:", status)
-		createdDisplay := util.FormatLocalTimestamp(createdAt, util.DateTimeLayout)
+		createdDisplay := util.FormatLocalTimestamp(d.CreatedAt, util.DateTimeLayout)
 		fmt.Printf("%-16s %s\n", "Created:", createdDisplay)
 		return nil
 	},

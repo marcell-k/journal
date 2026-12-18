@@ -1,11 +1,11 @@
 package cmd
 
 import (
-	"database/sql"
 	"fmt"
-	"github.com/marcell-k/journal-tui/internal/util"
 	"strconv"
 	"strings"
+
+	"github.com/marcell-k/journal-tui/internal/util"
 
 	"github.com/spf13/cobra"
 )
@@ -34,11 +34,7 @@ var goalAddCmd = &cobra.Command{
 			day = canonical
 		}
 
-		_, err := conn.Exec(
-			`INSERT INTO weekly_goals (week_start, day, goal) VALUES (?, ?, ?)`,
-			weekStart, day, goal,
-		)
-		if err != nil {
+		if _, err := st.AddGoal(weekStart, day, goal); err != nil {
 			return err
 		}
 		fmt.Printf("Goal added for %s.\n", day)
@@ -50,7 +46,7 @@ var goalListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List this week's goals with reference numbers",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return printWeekGoals(conn)
+		return printWeekGoals()
 	},
 }
 
@@ -69,8 +65,7 @@ var goalDoneCmd = &cobra.Command{
 			return err
 		}
 
-		_, err = conn.Exec(`UPDATE weekly_goals SET done = 1 WHERE id = ?`, id)
-		if err != nil {
+		if err := st.SetGoalDone(id, true); err != nil {
 			return err
 		}
 		fmt.Printf("Goal #%d marked done.\n", n)
@@ -94,8 +89,7 @@ var goalEditCmd = &cobra.Command{
 			return err
 		}
 
-		_, err = conn.Exec(`UPDATE weekly_goals SET goal = ? WHERE id = ?`, newText, id)
-		if err != nil {
+		if err := st.EditGoal(id, newText); err != nil {
 			return err
 		}
 		fmt.Printf("Goal #%d updated.\n", n)
@@ -118,8 +112,7 @@ var goalDeleteCmd = &cobra.Command{
 			return err
 		}
 
-		_, err = conn.Exec(`DELETE FROM weekly_goals WHERE id = ?`, id)
-		if err != nil {
+		if err := st.DeleteGoal(id); err != nil {
 			return err
 		}
 		fmt.Printf("Goal #%d deleted.\n", n)
@@ -129,49 +122,31 @@ var goalDeleteCmd = &cobra.Command{
 
 // goalIDForNumber resolves a 'journal goal list' display number (1-based, in
 // list order) to the underlying DB id, for the current week.
-func goalIDForNumber(n int) (int, error) {
-	weekStart := util.CurrentWeekStart()
-	var id int
-	err := conn.QueryRow(
-		`SELECT id FROM weekly_goals WHERE week_start = ? ORDER BY COALESCE(sort_order, id) LIMIT 1 OFFSET ?`,
-		weekStart, n-1,
-	).Scan(&id)
-	if err == sql.ErrNoRows {
-		return 0, fmt.Errorf("no goal #%d this week — run 'journal goal list'", n)
-	}
+func goalIDForNumber(n int) (int64, error) {
+	goals, err := st.GoalsForWeek(util.CurrentWeekStart())
 	if err != nil {
 		return 0, err
 	}
-	return id, nil
+	if n < 1 || n > len(goals) {
+		return 0, fmt.Errorf("no goal #%d this week — run 'journal goal list'", n)
+	}
+	return goals[n-1].ID, nil
 }
 
 // printWeekGoals is shared by 'goal list' and 'week' so numbering always matches.
-func printWeekGoals(conn *sql.DB) error {
-	weekStart := util.CurrentWeekStart()
-	rows, err := conn.Query(
-		`SELECT day, goal, done FROM weekly_goals WHERE week_start = ? ORDER BY COALESCE(sort_order, id)`,
-		weekStart,
-	)
+func printWeekGoals() error {
+	goals, err := st.GoalsForWeek(util.CurrentWeekStart())
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-
-	n := 0
-	for rows.Next() {
-		n++
-		var day, goal string
-		var done bool
-		if err := rows.Scan(&day, &goal, &done); err != nil {
-			return err
-		}
+	for i, g := range goals {
 		mark := " "
-		if done {
+		if g.Done {
 			mark = "x"
 		}
-		fmt.Printf("%d) [%s] %-4s %s\n", n, mark, day, goal)
+		fmt.Printf("%d) [%s] %-4s %s\n", i+1, mark, g.Day, g.Goal)
 	}
-	return rows.Err()
+	return nil
 }
 
 func init() {

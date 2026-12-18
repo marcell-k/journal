@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/guptarohit/asciigraph"
 	"github.com/marcell-k/journal-tui/internal/stats"
+	"github.com/marcell-k/journal-tui/internal/store"
 	"github.com/marcell-k/journal-tui/internal/util"
 	"math"
 	"sort"
@@ -669,13 +670,7 @@ func (m tuiModel) submitBlockAppendNote() (tea.Model, tea.Cmd) {
 		m.f.errMsg = "Note can't be blank."
 		return m, nil
 	}
-	_, err := tuiDB.Exec(
-		`UPDATE blocks SET done_notes = CASE
-			WHEN done_notes IS NULL OR done_notes = '' THEN ?
-			ELSE done_notes || ' | ' || ?
-		 END WHERE id = ?`,
-		note, note, m.f.ctxID,
-	)
+	err := tuiStore.AppendBlockFields(int64(m.f.ctxID), store.BlockAppend{DoneNotes: note})
 	if err != nil {
 		m.err = err
 		m.mode = "browse"

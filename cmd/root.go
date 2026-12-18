@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/marcell-k/journal-tui/internal/db"
+	"github.com/marcell-k/journal-tui/internal/store"
 
 	"github.com/spf13/cobra"
 )
@@ -16,12 +17,18 @@ import (
 // conn is shared across subcommands, opened once in PersistentPreRunE.
 var conn *sql.DB
 
+// st is the shared data-access layer for commands.
+var st *store.Store
+
 var rootCmd = &cobra.Command{
 	Use:   "journal",
 	Short: "Personal 1.5hr block journal",
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		var err error
 		conn, err = db.Open("./journal.db")
+		if err == nil {
+			st = store.New(conn)
+		}
 		return err
 	},
 	PersistentPostRun: func(cmd *cobra.Command, args []string) {

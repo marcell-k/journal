@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/marcell-k/journal-tui/internal/store"
 	"github.com/marcell-k/journal-tui/internal/util"
 
 	"github.com/spf13/cobra"
@@ -33,7 +34,7 @@ var sleepLogCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		day := util.TodayDate()
 		if sleepDay != "" {
-			if _, err := time.Parse("2006-01-02", sleepDay); err != nil {
+			if _, err := time.Parse(util.DateLayout, sleepDay); err != nil {
 				return fmt.Errorf("invalid --day %q, expected YYYY-MM-DD", sleepDay)
 			}
 			day = sleepDay
@@ -68,17 +69,15 @@ var sleepLogCmd = &cobra.Command{
 			return fmt.Errorf("--water must be between 0 and 10, got %v", water)
 		}
 
-		_, err := conn.Exec(
-			`INSERT INTO daily_checkin (date, sleep_hours, sleep_quality, feel, water_intake, notes)
-			 VALUES (?, ?, ?, ?, ?, ?)
-			 ON CONFLICT(date) DO UPDATE SET
-				sleep_hours = excluded.sleep_hours,
-				sleep_quality = excluded.sleep_quality,
-				feel = excluded.feel,
-				water_intake = excluded.water_intake,
-				notes = CASE WHEN excluded.notes = '' THEN daily_checkin.notes ELSE excluded.notes END`,
-			day, hours, quality, feel, water, sleepNotes,
-		)
+		err := st.SaveCheckin(store.CheckinInput{
+			Date:             day,
+			SleepHours:       hours,
+			SleepQuality:     quality,
+			Feel:             feel,
+			Water:            &water,
+			Notes:            sleepNotes,
+			KeepNotesOnEmpty: true,
+		})
 		if err != nil {
 			return err
 		}

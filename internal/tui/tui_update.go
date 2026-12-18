@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"github.com/charmbracelet/bubbletea"
+	"github.com/marcell-k/journal-tui/internal/store"
 	"github.com/marcell-k/journal-tui/internal/util"
 	"math"
 	"strconv"
@@ -333,8 +334,8 @@ func (m tuiModel) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			p := m.projects[m.projectCur]
-			var count int
-			if err := tuiDB.QueryRow(`SELECT COUNT(*) FROM blocks WHERE project_id = ?`, p.id).Scan(&count); err != nil {
+			count, err := tuiStore.ProjectBlockCount(int64(p.id))
+			if err != nil {
 				m.err = err
 				return m, nil
 			}
@@ -381,7 +382,7 @@ func (m tuiModel) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			g := &w.days[m.goalCurDay].goals[m.goalCurGoal]
 			newDone := !g.done
-			if _, err := tuiDB.Exec(`UPDATE weekly_goals SET done = ? WHERE id = ?`, newDone, g.id); err != nil {
+			if err := tuiStore.SetGoalDone(int64(g.id), newDone); err != nil {
 				m.err = err
 			} else {
 				g.done = newDone
@@ -601,19 +602,7 @@ func (m tuiModel) submitBlockStart() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	date, day := util.DayOf(util.Now())
-	var nextNum int
-	if err := tuiDB.QueryRow(`SELECT COALESCE(MAX(block_num), 0) + 1 FROM blocks WHERE date = ?`, date).Scan(&nextNum); err != nil {
-		m.err = err
-		m.mode = "browse"
-		return m, nil
-	}
-
-	_, err := tuiDB.Exec(
-		`INSERT INTO blocks (date, block_num, day, project_id, outcome, context_reload)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		date, nextNum, day, m.f.ctxID, outcome, contextReload,
-	)
+	_, nextNum, err := tuiStore.StartBlock(int64(m.f.ctxID), outcome, contextReload, util.Now())
 	if err != nil {
 		m.err = err
 		m.mode = "browse"
@@ -646,14 +635,11 @@ func (m tuiModel) submitBlockUpdateShallow() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	_, err = tuiDB.Exec(`UPDATE blocks SET outcome = ?, done_notes = ? WHERE id = ?`, outcome, description, m.f.ctxID)
-	if err == nil && hoursChanged {
-		_, err = tuiDB.Exec(
-			`UPDATE blocks SET closed_at = datetime(created_at, ?) WHERE id = ?`,
-			fmt.Sprintf("+%g hours", hours), m.f.ctxID,
-		)
+	var hoursPtr *float64
+	if hoursChanged {
+		hoursPtr = &hours
 	}
-	if err != nil {
+	if err := tuiStore.UpdateShallowBlock(int64(m.f.ctxID), outcome, description, hoursPtr); err != nil {
 		m.err = err
 		m.mode = "browse"
 		return m, nil
@@ -684,23 +670,7 @@ func (m tuiModel) submitBlockLog() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	end := util.Now()
-	start := end.Add(-time.Duration(hours * float64(time.Hour)))
-	date, day := util.DayOf(start)
-
-	var nextNum int
-	if err := tuiDB.QueryRow(`SELECT COALESCE(MAX(block_num), 0) + 1 FROM blocks WHERE date = ?`, date).Scan(&nextNum); err != nil {
-		m.err = err
-		m.mode = "browse"
-		return m, nil
-	}
-
-	_, err = tuiDB.Exec(
-		`INSERT INTO blocks (date, block_num, day, project_id, outcome, done_notes, block_type, created_at, closed_at)
-		 VALUES (?, ?, ?, ?, ?, ?, 'shallow', ?, ?)`,
-		date, nextNum, day, m.f.ctxID, outcome, description,
-		start.UTC().Format("2006-01-02 15:04:05"), end.UTC().Format("2006-01-02 15:04:05"),
-	)
+	_, nextNum, err := tuiStore.LogShallowBlock(int64(m.f.ctxID), outcome, description, hours, util.Now())
 	if err != nil {
 		m.err = err
 		m.mode = "browse"
@@ -737,22 +707,17 @@ func (m tuiModel) submitBlockUpdate() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	id := m.f.ctxID
-	_, err = tuiDB.Exec(
-		`UPDATE blocks SET
-			outcome = ?, context_reload = ?, 
-			deliverable = ?, done_notes = ?, not_done_notes = ?,
-			files_links = ?
-		 WHERE id = ?`,
-		outcome, contextReload,
-		deliverable, doneNotes, notDoneNotes,
-		filesLinks, id,
-	)
+	id := int64(m.f.ctxID)
+	err = tuiStore.UpdateBlockFields(id, store.BlockUpdate{
+		Outcome:       &outcome,
+		ContextReload: &contextReload,
+		Deliverable:   &deliverable,
+		DoneNotes:     &doneNotes,
+		NotDoneNotes:  &notDoneNotes,
+		FilesLinks:    &filesLinks,
+	})
 	if err == nil && hoursChanged {
-		_, err = tuiDB.Exec(
-			`UPDATE blocks SET closed_at = datetime(created_at, ?) WHERE id = ?`,
-			fmt.Sprintf("+%g hours", hours), id,
-		)
+		err = tuiStore.SetBlockHours(id, hours)
 	}
 
 	if err != nil {
@@ -785,24 +750,14 @@ func (m tuiModel) submitBlockClose() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	id := m.f.ctxID
-	_, err = tuiDB.Exec(
-		`UPDATE blocks
-		 SET done_notes = ?, not_done_notes = ?, next_step = ?,
-		     focus_quality = ?, tweak = ?,
-		     closed_at = CURRENT_TIMESTAMP
-		 WHERE id = ?`,
-		done, notDone, nextStep, focus, tweak, id,
-	)
-	if err == nil && filesLinks != "" {
-		_, err = tuiDB.Exec(
-			`UPDATE blocks SET files_links = CASE
-				WHEN files_links IS NULL OR files_links = '' THEN ?
-				ELSE files_links || ' | ' || ?
-			 END WHERE id = ?`,
-			filesLinks, filesLinks, id,
-		)
-	}
+	err = tuiStore.CloseBlock(int64(m.f.ctxID), store.CloseBlockInput{
+		DoneNotes:    done,
+		NotDoneNotes: notDone,
+		NextStep:     nextStep,
+		FilesLinks:   filesLinks,
+		Focus:        focus,
+		Tweak:        tweak,
+	})
 	if err != nil {
 		m.err = err
 		m.mode = "browse"
@@ -846,10 +801,7 @@ func (m tuiModel) submitGoalAdd() (tea.Model, tea.Cmd) {
 		day = canonical
 	}
 
-	_, err := tuiDB.Exec(
-		`INSERT INTO weekly_goals (week_start, day, goal) VALUES (?, ?, ?)`,
-		weekStart, day, text,
-	)
+	_, err := tuiStore.AddGoal(weekStart, day, text)
 	if err != nil {
 		m.err = err
 		m.mode = "browse"
@@ -873,7 +825,7 @@ func (m tuiModel) submitGoalEdit() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	_, err := tuiDB.Exec(`UPDATE weekly_goals SET goal = ? WHERE id = ?`, text, m.f.ctxID)
+	err := tuiStore.EditGoal(int64(m.f.ctxID), text)
 	if err != nil {
 		m.err = err
 		m.mode = "browse"
@@ -936,17 +888,19 @@ func (m tuiModel) submitSleepSave() (tea.Model, tea.Cmd) {
 		water = w
 	}
 
-	_, err = tuiDB.Exec(
-		`INSERT INTO daily_checkin (date, sleep_hours, sleep_quality, feel, water_intake, notes)
-		 VALUES (?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(date) DO UPDATE SET
-			sleep_hours = excluded.sleep_hours,
-			sleep_quality = excluded.sleep_quality,
-			feel = excluded.feel,
-			water_intake = excluded.water_intake,
-			notes = excluded.notes`,
-		day, hours, quality, feel, water, notes,
-	)
+	var waterPtr *float64
+	if water != nil {
+		w := water.(float64)
+		waterPtr = &w
+	}
+	err = tuiStore.SaveCheckin(store.CheckinInput{
+		Date:         day,
+		SleepHours:   hours,
+		SleepQuality: quality,
+		Feel:         feel,
+		Water:        waterPtr,
+		Notes:        notes,
+	})
 	if err != nil {
 		m.err = err
 		m.mode = "browse"
@@ -970,16 +924,15 @@ func (m tuiModel) submitProjectAdd() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	res, err := tuiDB.Exec(`INSERT OR IGNORE INTO projects (name) VALUES (?)`, name)
+	added, err := tuiStore.AddProject(name)
 	if err != nil {
 		m.err = err
 		m.mode = "browse"
 		return m, nil
 	}
 
-	rows, _ := res.RowsAffected()
 	m.mode = "browse"
-	if rows == 0 {
+	if !added {
 		m.status = fmt.Sprintf("Project %q already exists.", name)
 	} else {
 		m.status = fmt.Sprintf("Project %q added.", name)
@@ -999,7 +952,7 @@ func (m tuiModel) submitProjectRename() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	_, err := tuiDB.Exec(`UPDATE projects SET name = ? WHERE id = ?`, newName, m.f.ctxID)
+	err := tuiStore.RenameProject(int64(m.f.ctxID), newName)
 	if err != nil {
 		m.f.errMsg = fmt.Sprintf("rename failed (name %q may already exist)", newName)
 		return m, nil
@@ -1020,13 +973,13 @@ func (m tuiModel) executeDelete() (tea.Model, tea.Cmd) {
 	var err error
 	switch pd.kind {
 	case "block":
-		_, err = tuiDB.Exec(`DELETE FROM blocks WHERE id = ?`, pd.id)
+		err = tuiStore.DeleteBlock(int64(pd.id))
 	case "goal":
-		_, err = tuiDB.Exec(`DELETE FROM weekly_goals WHERE id = ?`, pd.id)
+		err = tuiStore.DeleteGoal(int64(pd.id))
 	case "sleep":
-		_, err = tuiDB.Exec(`DELETE FROM daily_checkin WHERE date = ?`, pd.dateKey)
+		err = tuiStore.DeleteCheckin(pd.dateKey)
 	case "project":
-		_, err = tuiDB.Exec(`DELETE FROM projects WHERE id = ?`, pd.id)
+		err = tuiStore.DeleteProject(int64(pd.id))
 	}
 
 	m.mode = "browse"
@@ -1055,11 +1008,7 @@ func (m *tuiModel) moveGoal(delta int) {
 	}
 	g1, g2 := goals[i], goals[j]
 
-	if _, err := tuiDB.Exec(`UPDATE weekly_goals SET sort_order = ? WHERE id = ?`, g2.order, g1.id); err != nil {
-		m.err = err
-		return
-	}
-	if _, err := tuiDB.Exec(`UPDATE weekly_goals SET sort_order = ? WHERE id = ?`, g1.order, g2.id); err != nil {
+	if err := tuiStore.SwapGoalOrder(int64(g1.id), int64(g1.order), int64(g2.id), int64(g2.order)); err != nil {
 		m.err = err
 		return
 	}

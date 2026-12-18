@@ -14,7 +14,7 @@ var weekCmd = &cobra.Command{
 		weekStart := util.CurrentWeekStart()
 
 		fmt.Println("=== Weekly Goals ===")
-		if err := printWeekGoals(conn); err != nil {
+		if err := printWeekGoals(); err != nil {
 			return err
 		}
 
