@@ -32,6 +32,7 @@ piece is also its own CLI command:
 | `journal block show <id>` | Full detail for one block. |
 | `journal block for <project>` | All blocks for a project, by name or id. |
 | `journal block reassign <block_id> <project_id>` | Move a block to a different project. |
+| `journal block update <id>` | Edit a block's text fields (outcome, notes, context reload, etc.). Times are fixed. |
 
 ### Sleep / daily check-in
 ![Sleep](assets/wellnes.png)

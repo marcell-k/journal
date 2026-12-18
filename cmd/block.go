@@ -1,10 +1,13 @@
 package cmd
 
 import (
+	"bufio"
 	"database/sql"
 	"fmt"
 	"github.com/marcell-k/journal-tui/internal/util"
+	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -54,6 +57,90 @@ var blockReassignCmd = &cobra.Command{
 		}
 
 		fmt.Printf("Block id=%d reassigned to project %q (id=%d)\n", blockID, projectName, projectID)
+		return nil
+	},
+}
+
+var blockUpdateCmd = &cobra.Command{
+	Use:   "update <id>",
+	Short: "Edit the text fields of an existing block (times are fixed)",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := strconv.Atoi(args[0])
+		if err != nil {
+			return fmt.Errorf("block id must be an integer, got %q", args[0])
+		}
+
+		var blockNum int
+		var outcome, contextReload, deliverable, doneNotes sql.NullString
+		var notDoneNotes, nextStep, filesLinks, tweak sql.NullString
+		err = conn.QueryRow(
+			`SELECT block_num, outcome, context_reload, deliverable, done_notes,
+			        not_done_notes, next_step, files_links, tweak
+			 FROM blocks WHERE id = ?`, id,
+		).Scan(&blockNum, &outcome, &contextReload, &deliverable, &doneNotes,
+			&notDoneNotes, &nextStep, &filesLinks, &tweak)
+		if err == sql.ErrNoRows {
+			return fmt.Errorf("no block with id %d", id)
+		}
+		if err != nil {
+			return err
+		}
+
+		reader := bufio.NewReader(os.Stdin)
+		askField := func(label string, cur *sql.NullString) bool {
+			shown := cur.String
+			if !cur.Valid || shown == "" {
+				shown = "(empty)"
+			}
+			fmt.Printf("%s [%s] (leave blank to keep): ", label, shown)
+			text, _ := reader.ReadString('\n')
+			text = strings.TrimSpace(text)
+			if text == "" {
+				return false
+			}
+			*cur = sql.NullString{String: text, Valid: true}
+			return true
+		}
+
+		fields := []struct {
+			label string
+			cur   *sql.NullString
+		}{
+			{"Outcome", &outcome},
+			{"Context reload", &contextReload},
+			{"Deliverable", &deliverable},
+			{"Done notes", &doneNotes},
+			{"Not done notes", &notDoneNotes},
+			{"Next step", &nextStep},
+			{"Files/links", &filesLinks},
+			{"Tweak", &tweak},
+		}
+
+		changed := false
+		for _, f := range fields {
+			if askField(f.label, f.cur) {
+				changed = true
+			}
+		}
+		if !changed {
+			fmt.Println("Nothing changed.")
+			return nil
+		}
+
+		_, err = conn.Exec(
+			`UPDATE blocks
+			 SET outcome = ?, context_reload = ?, deliverable = ?, done_notes = ?,
+			     not_done_notes = ?, next_step = ?, files_links = ?, tweak = ?
+			 WHERE id = ?`,
+			outcome, contextReload, deliverable, doneNotes,
+			notDoneNotes, nextStep, filesLinks, tweak, id,
+		)
+		if err != nil {
+			return err
+		}
+
+		fmt.Printf("Block #%d updated (id=%d)\n", blockNum, id)
 		return nil
 	},
 }
@@ -299,6 +386,6 @@ func init() {
 	blockListCmd.Flags().StringVar(&blockTo, "to", "", "only show blocks on/before this date (YYYY-MM-DD)")
 	blockListCmd.Flags().StringVar(&blockProject, "project", "", "only show blocks for this project name")
 
-	blockCmd.AddCommand(blockListCmd, blockShowCmd, blockReassignCmd, blockForCmd)
+	blockCmd.AddCommand(blockListCmd, blockShowCmd, blockReassignCmd, blockForCmd, blockUpdateCmd)
 	rootCmd.AddCommand(blockCmd)
 }
