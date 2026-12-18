@@ -45,7 +45,7 @@ type tuiModel struct {
 
 	openBlock *openBlockInfo
 
-	// mode: "browse" | "form" | "start_project" | "block_detail" | "confirm_delete"
+	// mode is one of the mode* constants (browse, form, start_project, ...).
 	mode        string
 	formPurpose string
 	f           form
@@ -60,7 +60,7 @@ type tuiModel struct {
 }
 
 func newTUIModel() (tuiModel, error) {
-	m := tuiModel{mode: "browse", mcache: &metricsCache{}, ncache: newNotesCache()}
+	m := tuiModel{mode: modeBrowse, mcache: &metricsCache{}, ncache: newNotesCache()}
 	m.goalWeekExpanded = 0 // 0
 	m.goalRevealFrom = todayDayIndex()
 	m.goalCurWeek = 0

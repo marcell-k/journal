@@ -18,6 +18,16 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
+// mode values used by tuiModel.mode.
+const (
+	modeBrowse      = "browse"
+	modeForm        = "form"
+	modeStartProj   = "start_project"
+	modeBlockDetail = "block_detail"
+	modeConfirm     = "confirm_delete"
+	modeHelp        = "help"
+)
+
 // ---------- tabs ----------
 
 const (
@@ -103,10 +113,16 @@ var (
 
 	bannerStyle = lipgloss.NewStyle().Bold(true).Foreground(colBlue).
 			Border(lipgloss.RoundedBorder()).Padding(0, 1).MarginTop(1).MarginBottom(1)
-	cursorStyle = lipgloss.NewStyle().Foreground(colGold)
-	dimStyle    = lipgloss.NewStyle().Foreground(colMuted)
-	errStyle    = lipgloss.NewStyle().Foreground(colRed)
-	okStyle     = lipgloss.NewStyle().Foreground(colGreen)
+	cursorStyle    = lipgloss.NewStyle().Foreground(colGold)
+	dimStyle       = lipgloss.NewStyle().Foreground(colMuted)
+	errStyle       = lipgloss.NewStyle().Foreground(colRed)
+	okStyle        = lipgloss.NewStyle().Foreground(colGreen)
+	helpKeyStyle   = lipgloss.NewStyle().Foreground(colGold)
+	helpTitleStyle = lipgloss.NewStyle().Bold(true).Foreground(colGold)
+	helpBoxStyle   = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(colBlue).
+			Padding(0, 2)
 )
 var projectPalette = []lipgloss.Color{
 	colSoftRed,
@@ -232,113 +248,6 @@ type tuiProject struct {
 	name string
 	hint string
 }
-
-// ---------- generic form ----------
-type form struct {
-	title  string
-	labels []string
-	values []string
-	hints  []string // optional grey hint rendered under the matching field
-	field  int
-	errMsg string
-
-	waterField int // index of the Water (L) field; -1 when the form has none
-	notesField int // index of the multi-line Notes field; -1 when the form has none
-
-	ctxID     int    // e.g. block id, goal id, project id being edited
-	ctxLabel  string // e.g. the project's old name, for a friendly status message
-	ctxClosed bool   // block is already closed, so hours can be edited
-	ctxHours  string // pre-filled hours value, to detect a real change
-}
-
-func newForm(title string, labels []string, values []string) form {
-	if values == nil {
-		values = make([]string, len(labels))
-	}
-	f := form{title: title, labels: labels, values: values, waterField: -1, notesField: -1}
-	for i, label := range labels {
-		switch label {
-		case "Water (L)":
-			f.waterField = i
-		case "Notes":
-			f.notesField = i
-		}
-	}
-	return f
-}
-
-func (f *form) handleKey(msg tea.KeyMsg) (submitted bool) {
-	// The Notes field is a multi-line box: enter adds a line, ctrl+s saves.
-	if f.field == f.notesField && f.notesField >= 0 {
-		switch msg.String() {
-		case "enter":
-			f.values[f.field] += "\n"
-			return false
-		case "ctrl+s":
-			return true
-		}
-	}
-
-	// h/l step the water value while leaving normal typing untouched.
-	if f.field == f.waterField && f.waterField >= 0 {
-		switch msg.String() {
-		case "h":
-			f.values[f.field] = stepWater(f.values[f.field], -0.5)
-			return false
-		case "l":
-			f.values[f.field] = stepWater(f.values[f.field], 0.5)
-			return false
-		}
-	}
-
-	switch msg.String() {
-	case "backspace":
-		if s := f.values[f.field]; len(s) > 0 {
-			f.values[f.field] = s[:len(s)-1]
-		}
-	case "tab", "down":
-		f.field = (f.field + 1) % len(f.labels)
-	case "alt+backspace":
-		f.values[f.field] = deleteLastWord(f.values[f.field])
-	case "shift+tab", "up":
-		f.field = (f.field - 1 + len(f.labels)) % len(f.labels)
-	case "ctrl+j":
-		f.values[f.field] += "\n"
-	case "enter":
-		return true
-	default:
-		if msg.Type == tea.KeyRunes || msg.Type == tea.KeySpace {
-			f.values[f.field] += string(msg.Runes)
-		}
-	}
-	return false
-}
-func deleteLastWord(s string) string {
-	s = strings.TrimRight(s, " ")
-	if i := strings.LastIndexByte(s, ' '); i >= 0 {
-		return s[:i+1]
-	}
-	return ""
-}
-
-var (
-	closeFieldLabels       = []string{"Done", "Not done", "Next step", "Files/links", "Focus (1-10)", "Tweak"}
-	appendNoteFieldLabels  = []string{"Note"}
-	blockUpdateFieldLabels = []string{
-		"Outcome", "Context reload",
-		"Deliverable", "Done", "Not done",
-		"Files/links", "Hours",
-	}
-	blockStartFieldLabels    = []string{"Outcome", "Context reload"}
-	blockLogFieldLabels      = []string{"Outcome", "Description", "Hours"}
-	shallowUpdateFieldLabels = []string{"Outcome", "Description", "Hours"}
-	sleepFieldLabels         = []string{"Hours", "Quality (1-10)", "Feel (1-10)", "Water (L)", "Day", "Notes"}
-	sleepUpdateFieldLabels   = []string{"Water (L)", "Hours", "Quality (1-10)", "Feel (1-10)", "Day", "Notes"}
-	goalAddFieldLabels       = []string{"Goal", "Day"}
-	goalEditFieldLabels      = []string{"Goal"}
-	projectAddFieldLabels    = []string{"Name"}
-	projectRenameFieldLabels = []string{"New name"}
-)
 
 // ---------- delete confirmation ----------
 

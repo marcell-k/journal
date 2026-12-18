@@ -119,3 +119,24 @@ func (m *tuiModel) goalAdvanceWeek() {
 		m.goalCurGoal = -1
 	}
 }
+
+func loadGoalWeeks(currentWeekStart string, count int) ([]goalsWeek, error) {
+	firstStart, err := firstWeekStart()
+	if err != nil {
+		return nil, err
+	}
+	var out []goalsWeek
+	t, _ := time.Parse("2006-01-02", currentWeekStart)
+	for i := range count {
+		ws := t.AddDate(0, 0, -7*i).Format("2006-01-02")
+		w, err := loadGoalWeek(ws, weekNumFor(ws, firstStart))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+		if firstStart != "" && ws <= firstStart {
+			break
+		}
+	}
+	return out, nil
+}

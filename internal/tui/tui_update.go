@@ -1,14 +1,9 @@
 package tui
 
 import (
-	"fmt"
-	"github.com/charmbracelet/bubbletea"
-	"github.com/marcell-k/journal-tui/internal/store"
-	"github.com/marcell-k/journal-tui/internal/util"
-	"math"
 	"strconv"
-	"strings"
-	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 // ---------- tea.Model ----------
@@ -39,24 +34,40 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		m.status = ""
 		switch m.mode {
-		case "form":
+		case modeForm:
 			return m.updateFormMode(msg)
-		case "start_project":
+		case modeStartProj:
 			return m.updateStartProject(msg)
-		case "block_detail":
+		case modeBlockDetail:
 			return m.updateBlockDetail(msg)
-		case "confirm_delete":
+		case modeConfirm:
 			return m.updateConfirmDelete(msg)
+		case modeHelp:
+			return m.updateHelpMode(msg)
 		}
 		return m.updateBrowse(msg)
 	}
 	return m, nil
 }
 
+// reloadAfter refreshes all data and records any error in the footer.
+func (m *tuiModel) reloadAfter() error {
+	if err := m.reload(); err != nil {
+		m.err = err
+		return err
+	}
+	m.err = nil
+	return nil
+}
+
 func (m tuiModel) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "ctrl+c", "q":
 		return m, tea.Quit
+
+	case "?":
+		m.mode = modeHelp
+		return m, nil
 
 	case "ctrl+n":
 		m.tab = (m.tab + 1) % tabCount
@@ -80,335 +91,129 @@ func (m tuiModel) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case "r":
-		if err := m.reload(); err != nil {
-			m.err = err
-		} else {
-			m.err = nil
+		if m.reloadAfter() == nil {
 			m.status = "Reloaded."
 		}
 		return m, nil
 
 	case "up", "k":
-		switch m.tab {
-		case tabBlocks:
-			if m.blockCur > 0 {
-				m.blockCur--
-			} else if len(m.blocks) > 0 {
-				m.blockCur = len(m.blocks) - 1
-			}
-		case tabGoals:
-			m.goalUp()
-		case tabSleep:
-			if m.sleepCur > 0 {
-				m.sleepCur--
-			} else if len(m.sleep) > 0 {
-				m.sleepCur = len(m.sleep) - 1
-			}
-		case tabProjects:
-			if m.projectCur > 0 {
-				m.projectCur--
-			} else if len(m.projects) > 0 {
-				m.projectCur = len(m.projects) - 1
-			}
-		}
+		m.moveSelection(-1)
 		return m, nil
-
 	case "down", "j":
-		switch m.tab {
-		case tabBlocks:
-			if m.blockCur < len(m.blocks)-1 {
-				m.blockCur++
-			} else if len(m.blocks) > 0 {
-				m.blockCur = 0
-			}
-		case tabGoals:
-			m.goalDown()
-		case tabSleep:
-			if m.sleepCur < len(m.sleep)-1 {
-				m.sleepCur++
-			} else if len(m.sleep) > 0 {
-				m.sleepCur = 0
-			}
-		case tabProjects:
-			if m.projectCur < len(m.projects)-1 {
-				m.projectCur++
-			} else if len(m.projects) > 0 {
-				m.projectCur = 0
-			}
-		}
+		m.moveSelection(1)
 		return m, nil
 
 	// n: create — same key, same meaning, on every tab.
 	case "n":
 		switch m.tab {
 		case tabBlocks:
-			if err := m.reload(); err != nil {
-				m.err = err
-				return m, nil
-			}
-			if len(m.projects) == 0 {
-				m.status = "No projects yet — switch to the Projects tab and press n to add one."
-				return m, nil
-			}
-			m.mode = "start_project"
-			m.formPurpose = "block_start"
-			m.projectCur = 0
+			return m.blocksNew()
 		case tabGoals:
-			w := m.currentGoalWeek()
-			if w == nil {
-				return m, nil
-			}
-			dayPrefill := ""
-			if m.goalCurDay >= 0 {
-				dayPrefill = w.days[m.goalCurDay].name
-			}
-			m.mode = "form"
-			m.formPurpose = "goal_add"
-			m.f = newForm("New goal", goalAddFieldLabels, []string{"", dayPrefill})
-			m.f.ctxLabel = w.weekStart
+			return m.goalsNew()
 		case tabSleep:
-			m.mode = "form"
-			m.formPurpose = "sleep_save"
-			m.f = newForm("Add sleep checkin", sleepFieldLabels, nil)
+			return m.sleepNew()
 		case tabProjects:
-			m.mode = "form"
-			m.formPurpose = "project_add"
-			m.f = newForm("New project", projectAddFieldLabels, nil)
+			return m.projectsNew()
 		}
 		return m, nil
 
 	// s: log shallow work — retroactive, already-closed block. Blocks tab only.
 	case "s":
-		if m.tab == tabBlocks {
-			if err := m.reload(); err != nil {
-				m.err = err
-				return m, nil
-			}
-			if len(m.projects) == 0 {
-				m.status = "No projects yet — switch to the Projects tab and press n to add one."
-				return m, nil
-			}
-			m.mode = "start_project"
-			m.formPurpose = "block_log"
-			m.projectCur = 0
-		}
-		return m, nil
+		return m.blocksLogShallow()
 
 	// u: update — same key, same meaning, on every tab.
 	case "u":
 		switch m.tab {
 		case tabBlocks:
-			if len(m.blocks) == 0 {
-				return m, nil
-			}
-			b := m.blocks[m.blockCur]
-			d, err := loadBlockDetail(b.id)
-			if err != nil {
-				m.err = err
-				return m, nil
-			}
-			// if b.closed {
-			// 	m.status = "That block is already closed."
-			// 	return m, nil
-			// }
-			hoursStr := blockHoursString(d)
-			if d.blockType == "shallow" {
-				m.mode = "form"
-				m.formPurpose = "block_update_shallow"
-				m.f = newForm(fmt.Sprintf("Updating shallow block #%d", b.blockNum), shallowUpdateFieldLabels, []string{
-					valOrEmpty(d.outcome), valOrEmpty(d.doneNotes), hoursStr,
-				})
-				m.f.ctxID = b.id
-				m.f.ctxClosed = d.closedAt != nil
-				m.f.ctxHours = hoursStr
-			} else {
-				m.mode = "form"
-				m.formPurpose = "block_update"
-				m.f = newForm(fmt.Sprintf("Updating block #%d", b.blockNum), blockUpdateFieldLabels, []string{
-					valOrEmpty(d.outcome), valOrEmpty(d.contextReload),
-					valOrEmpty(d.deliverable), valOrEmpty(d.doneNotes), valOrEmpty(d.notDoneNotes),
-					valOrEmpty(d.filesLinks), hoursStr,
-				})
-				m.f.ctxID = b.id
-				m.f.ctxClosed = d.closedAt != nil
-				m.f.ctxHours = hoursStr
-				m.f.field = 2
-			}
+			return m.blocksUpdate()
 		case tabGoals:
-			w := m.currentGoalWeek()
-			if w == nil || m.goalCurDay < 0 || m.goalCurGoal < 0 {
-				return m, nil
-			}
-			g := w.days[m.goalCurDay].goals[m.goalCurGoal]
-			m.mode = "form"
-			m.formPurpose = "goal_edit"
-			m.f = newForm(fmt.Sprintf("Editing goal #%d", g.num), goalEditFieldLabels, []string{g.goal})
-			m.f.ctxID = g.id
+			return m.goalsUpdate()
 		case tabSleep:
-			if len(m.sleep) == 0 {
-				m.status = "No sleep checkins this week yet — press n to add one."
-				return m, nil
-			}
-			s := m.sleep[m.sleepCur]
-			m.mode = "form"
-			m.formPurpose = "sleep_update"
-			waterStr := ""
-			if s.hasWater {
-				waterStr = strconv.FormatFloat(s.water, 'f', -1, 64)
-			}
-			m.f = newForm("Update sleep checkin", sleepUpdateFieldLabels, []string{
-				waterStr,
-				strconv.FormatFloat(s.hours, 'f', -1, 64),
-				strconv.FormatFloat(s.quality, 'f', -1, 64),
-				strconv.FormatFloat(s.feel, 'f', -1, 64),
-				s.date,
-				s.notes,
-			})
+			return m.sleepUpdate()
 		case tabProjects:
-			if len(m.projects) == 0 {
-				return m, nil
-			}
-			p := m.projects[m.projectCur]
-			m.mode = "form"
-			m.formPurpose = "project_rename"
-			m.f = newForm(fmt.Sprintf("Renaming project %q", p.name), projectRenameFieldLabels, []string{p.name})
-			m.f.ctxID = p.id
-			m.f.ctxLabel = p.name
+			return m.projectsUpdate()
 		}
 		return m, nil
 
 	case "f":
-		if m.tab == tabBlocks {
-			m.blockFilter = nextProjectFilter(m.blockFilter, m.projects)
-			if err := m.reload(); err != nil {
-				m.err = err
-			} else {
-				m.err = nil
-				m.blockCur = 0
-				if m.blockFilter == "" {
-					m.status = "Filter: all projects"
-				} else {
-					m.status = "Filter: " + m.blockFilter
-				}
-			}
-		}
-		return m, nil
+		return m.blocksFilter()
 
 	case "a":
-		if m.tab == tabBlocks && len(m.blocks) > 0 {
-			b := m.blocks[m.blockCur]
-			m.mode = "form"
-			m.formPurpose = "block_append_note"
-			m.f = newForm(fmt.Sprintf("Append note — block #%d", b.blockNum), appendNoteFieldLabels, nil)
-			m.f.ctxID = b.id
-		}
-		return m, nil
+		return m.blocksAppendNote()
 
 	// d: delete — same key, same meaning, on every tab. Always confirms first.
 	case "d":
 		switch m.tab {
 		case tabBlocks:
-			if len(m.blocks) == 0 {
-				return m, nil
-			}
-			b := m.blocks[m.blockCur]
-			m.mode = "confirm_delete"
-			m.pendingDelete = pendingDelete{kind: "block", id: b.id, label: fmt.Sprintf("block #%d (%s)", b.blockNum, b.outcome)}
+			return m.blocksDelete()
 		case tabGoals:
-			w := m.currentGoalWeek()
-			if w == nil || m.goalCurDay < 0 || m.goalCurGoal < 0 {
-				return m, nil
-			}
-			g := w.days[m.goalCurDay].goals[m.goalCurGoal]
-			m.mode = "confirm_delete"
-			m.pendingDelete = pendingDelete{kind: "goal", id: g.id, label: fmt.Sprintf("goal #%d (%s)", g.num, g.goal)}
+			return m.goalsDelete()
 		case tabSleep:
-			if len(m.sleep) == 0 {
-				return m, nil
-			}
-			s := m.sleep[m.sleepCur]
-			m.mode = "confirm_delete"
-			m.pendingDelete = pendingDelete{kind: "sleep", dateKey: s.date, label: fmt.Sprintf("sleep checkin for %s", s.date)}
+			return m.sleepDelete()
 		case tabProjects:
-			if len(m.projects) == 0 {
-				return m, nil
-			}
-			p := m.projects[m.projectCur]
-			count, err := tuiStore.ProjectBlockCount(int64(p.id))
-			if err != nil {
-				m.err = err
-				return m, nil
-			}
-			if count > 0 {
-				m.status = fmt.Sprintf("Project %q has %d block(s) logged against it — rename it instead, or reassign those blocks first.", p.name, count)
-				return m, nil
-			}
-			m.mode = "confirm_delete"
-			m.pendingDelete = pendingDelete{kind: "project", id: p.id, label: fmt.Sprintf("project %q", p.name)}
+			return m.projectsDelete()
 		}
 		return m, nil
 
 	// c: close — distinct from "update"; only applies to an open block.
 	case "c":
-		if m.tab == tabBlocks && len(m.blocks) > 0 {
-			b := m.blocks[m.blockCur]
-			// if b.closed {
-			// 	m.status = "That block is already closed."
-			// 	return m, nil
-			// }
-			m.mode = "form"
-			m.formPurpose = "block_close"
-			m.f = newForm(fmt.Sprintf("Closing block #%d — %s", b.blockNum, b.outcome), closeFieldLabels, nil)
-			m.f.ctxID = b.id
-		}
-		return m, nil
+		return m.blocksClose()
 
 	case "enter", " ":
 		switch m.tab {
 		case tabGoals:
-			if m.goalCurDay == -1 {
-				if msg.String() == "enter" {
-					if m.goalWeekExpanded == m.goalCurWeek {
-						m.goalWeekExpanded = -1
-					} else {
-						m.goalWeekExpanded = m.goalCurWeek
-					}
-				}
-				return m, nil
-			}
-			w := m.currentGoalWeek()
-			if w == nil || m.goalCurGoal < 0 {
-				return m, nil
-			}
-			g := &w.days[m.goalCurDay].goals[m.goalCurGoal]
-			newDone := !g.done
-			if err := tuiStore.SetGoalDone(int64(g.id), newDone); err != nil {
-				m.err = err
-			} else {
-				g.done = newDone
-				m.err = nil
-			}
+			return m.goalsEnter(msg.String() == "enter")
 		case tabBlocks:
-			if msg.String() == "enter" && len(m.blocks) > 0 {
-				blk := m.blocks[m.blockCur]
-				detail, err := loadBlockDetail(blk.id)
-				if err != nil {
-					m.err = err
-				} else {
-					m.err = nil
-					m.blockDetail = detail
-					m.mode = "block_detail"
-				}
+			if msg.String() == "enter" {
+				return m.blocksEnter()
 			}
 		case tabProjects:
-			if msg.String() == "enter" && len(m.projects) > 0 {
-				p := m.projects[m.projectCur]
-				return m, openNoteEditor(p.id)
+			if msg.String() == "enter" {
+				return m.projectsEnter()
 			}
-			return m, nil
 		}
 	}
 	return m, nil
+}
+
+func (m tuiModel) updateHelpMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if msg.String() == "ctrl+c" {
+		return m, tea.Quit
+	}
+	m.mode = modeBrowse
+	return m, nil
+}
+
+// moveSelection moves the cursor in the active tab, wrapping at the ends.
+func (m *tuiModel) moveSelection(delta int) {
+	switch m.tab {
+	case tabBlocks:
+		m.blockCur = wrapIndex(m.blockCur, len(m.blocks), delta)
+	case tabGoals:
+		if delta < 0 {
+			m.goalUp()
+		} else {
+			m.goalDown()
+		}
+	case tabSleep:
+		m.sleepCur = wrapIndex(m.sleepCur, len(m.sleep), delta)
+	case tabProjects:
+		m.projectCur = wrapIndex(m.projectCur, len(m.projects), delta)
+	}
+}
+
+func wrapIndex(i, n, delta int) int {
+	if n <= 0 {
+		return 0
+	}
+	i += delta
+	if i < 0 {
+		return n - 1
+	}
+	if i >= n {
+		return 0
+	}
+	return i
 }
 
 func nextProjectFilter(cur string, projects []tuiProject) string {
@@ -427,596 +232,4 @@ func nextProjectFilter(cur string, projects []tuiProject) string {
 		}
 	}
 	return ""
-}
-
-func valOrEmpty(s string) string {
-	if s == "-" || s == emptyCell {
-		return ""
-	}
-	return s
-}
-
-// stepWater adjusts the typed water value by delta liters, keeping the result
-// within 0-10 and rounded to one decimal place. Empty or unparseable input is
-// treated as zero so a single h/l press still produces a sensible value.
-func stepWater(raw string, delta float64) string {
-	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
-	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
-		v = 0
-	}
-	v = math.Round((v+delta)*10) / 10
-	v = min(max(v, 0), 10)
-	return strconv.FormatFloat(v, 'f', -1, 64)
-}
-
-// blockHoursString renders a closed block's length in hours, rounded to one
-// decimal, so it can be shown in and overwritten from the update form.
-func blockHoursString(d tuiBlockDetail) string {
-	if d.closedAt == nil {
-		return ""
-	}
-	created, err := util.ParseTimestamp(d.createdAt)
-	if err != nil {
-		return ""
-	}
-	closed, err := util.ParseTimestamp(*d.closedAt)
-	if err != nil {
-		return ""
-	}
-	h := closed.Sub(created).Hours()
-	return strconv.FormatFloat(float64(int(h*10+0.5))/10, 'f', -1, 64)
-}
-
-// parseBlockHours validates the optional hours field and reports whether it
-// differs from the value the form was pre-filled with.
-func parseBlockHours(raw, current string, closed bool) (float64, bool, error) {
-	if raw == "" {
-		return 0, false, nil
-	}
-	if !closed {
-		return 0, false, fmt.Errorf("Hours can only be set on a closed block.")
-	}
-	hours, err := strconv.ParseFloat(raw, 64)
-	if err != nil || hours <= 0 || hours > 24 {
-		return 0, false, fmt.Errorf("Hours must be a number 0-24.")
-	}
-	return hours, raw != current, nil
-}
-
-func (m tuiModel) updateFormMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		m.mode = "browse"
-		return m, nil
-	case "ctrl+c":
-		return m, tea.Quit
-	}
-
-	if m.f.handleKey(msg) {
-		return m.submitForm()
-	}
-	return m, nil
-}
-
-func (m tuiModel) submitForm() (tea.Model, tea.Cmd) {
-	switch m.formPurpose {
-	case "block_start":
-		return m.submitBlockStart()
-	case "block_update":
-		return m.submitBlockUpdate()
-	case "block_update_shallow":
-		return m.submitBlockUpdateShallow()
-	case "block_log":
-		return m.submitBlockLog()
-	case "block_append_note":
-		return m.submitBlockAppendNote()
-	case "block_close":
-		return m.submitBlockClose()
-	case "goal_add":
-		return m.submitGoalAdd()
-	case "goal_edit":
-		return m.submitGoalEdit()
-	case "sleep_save", "sleep_update":
-		return m.submitSleepSave()
-	case "project_add":
-		return m.submitProjectAdd()
-	case "project_rename":
-		return m.submitProjectRename()
-	}
-	m.mode = "browse"
-	return m, nil
-}
-
-func (m tuiModel) updateStartProject(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		m.mode = "browse"
-		return m, nil
-	case "ctrl+c":
-		return m, tea.Quit
-	case "up", "k":
-		if m.projectCur > 0 {
-			m.projectCur--
-		} else if len(m.projects) > 0 {
-			m.projectCur = len(m.projects) - 1
-		}
-		return m, nil
-	case "down", "j":
-		if m.projectCur < len(m.projects)-1 {
-			m.projectCur++
-		} else if len(m.projects) > 0 {
-			m.projectCur = 0
-		}
-		return m, nil
-	case "enter":
-		p := m.projects[m.projectCur]
-		m.mode = "form"
-		if m.formPurpose == "block_log" {
-			m.f = newForm(fmt.Sprintf("Log shallow work — %s", p.name), blockLogFieldLabels, nil)
-		} else {
-			m.formPurpose = "block_start"
-			m.f = newForm(fmt.Sprintf("New block — %s", p.name), blockStartFieldLabels, nil)
-			m.f.hints = make([]string, len(blockStartFieldLabels))
-			m.f.hints[0] = previousBlockHint(p.id)
-		}
-		m.f.ctxID = p.id
-		return m, nil
-	}
-	return m, nil
-}
-
-func (m tuiModel) updateConfirmDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "y", "enter":
-		return m.executeDelete()
-	case "n", "esc", "ctrl+c":
-		m.mode = "browse"
-		m.status = "Delete cancelled."
-		return m, nil
-	}
-	return m, nil
-}
-
-func (m tuiModel) updateBlockDetail(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "ctrl+c":
-		return m, tea.Quit
-	case "esc", "enter", "q":
-		m.mode = "browse"
-		return m, nil
-	}
-	return m, nil
-}
-
-// ---------- submit handlers ----------
-
-func (m tuiModel) submitBlockStart() (tea.Model, tea.Cmd) {
-	outcome := strings.TrimSpace(m.f.values[0])
-	contextReload := strings.TrimSpace(m.f.values[1])
-	if outcome == "" {
-		m.f.errMsg = "Fields are required."
-		return m, nil
-	}
-	if m.openBlock != nil {
-		m.f.errMsg = "A block is already open — close it first."
-		return m, nil
-	}
-
-	_, nextNum, err := tuiStore.StartBlock(int64(m.f.ctxID), outcome, contextReload, util.Now())
-	if err != nil {
-		m.err = err
-		m.mode = "browse"
-		return m, nil
-	}
-
-	m.mode = "browse"
-	m.status = fmt.Sprintf("Block #%d started.", nextNum)
-	if rerr := m.reload(); rerr != nil {
-		m.err = rerr
-	} else {
-		m.err = nil
-		m.blockCur = 0
-	}
-	return m, nil
-}
-
-func (m tuiModel) submitBlockUpdateShallow() (tea.Model, tea.Cmd) {
-	outcome := strings.TrimSpace(m.f.values[0])
-	description := strings.TrimSpace(m.f.values[1])
-	hoursRaw := strings.TrimSpace(m.f.values[2])
-	if outcome == "" {
-		m.f.errMsg = "Outcome can't be blank."
-		return m, nil
-	}
-
-	hours, hoursChanged, err := parseBlockHours(hoursRaw, m.f.ctxHours, m.f.ctxClosed)
-	if err != nil {
-		m.f.errMsg = err.Error()
-		return m, nil
-	}
-
-	var hoursPtr *float64
-	if hoursChanged {
-		hoursPtr = &hours
-	}
-	if err := tuiStore.UpdateShallowBlock(int64(m.f.ctxID), outcome, description, hoursPtr); err != nil {
-		m.err = err
-		m.mode = "browse"
-		return m, nil
-	}
-
-	m.mode = "browse"
-	m.status = "Shallow block updated."
-	if rerr := m.reload(); rerr != nil {
-		m.err = rerr
-	} else {
-		m.err = nil
-	}
-	return m, nil
-}
-
-func (m tuiModel) submitBlockLog() (tea.Model, tea.Cmd) {
-	outcome := strings.TrimSpace(m.f.values[0])
-	description := strings.TrimSpace(m.f.values[1])
-	hoursRaw := strings.TrimSpace(m.f.values[2])
-
-	if outcome == "" {
-		m.f.errMsg = "Outcome can't be blank."
-		return m, nil
-	}
-	hours, err := strconv.ParseFloat(hoursRaw, 64)
-	if err != nil || hours <= 0 || hours > 24 {
-		m.f.errMsg = "Hours must be a number 0-24."
-		return m, nil
-	}
-
-	_, nextNum, err := tuiStore.LogShallowBlock(int64(m.f.ctxID), outcome, description, hours, util.Now())
-	if err != nil {
-		m.err = err
-		m.mode = "browse"
-		return m, nil
-	}
-
-	m.mode = "browse"
-	m.status = fmt.Sprintf("Shallow block #%d logged (%.1fh).", nextNum, hours)
-	if rerr := m.reload(); rerr != nil {
-		m.err = rerr
-	} else {
-		m.err = nil
-		m.blockCur = 0
-	}
-	return m, nil
-}
-func (m tuiModel) submitBlockUpdate() (tea.Model, tea.Cmd) {
-	outcome := strings.TrimSpace(m.f.values[0])
-	contextReload := strings.TrimSpace(m.f.values[1])
-	deliverable := strings.TrimSpace(m.f.values[2])
-	doneNotes := strings.TrimSpace(m.f.values[3])
-	notDoneNotes := strings.TrimSpace(m.f.values[4])
-	filesLinks := strings.TrimSpace(m.f.values[5])
-	hoursRaw := strings.TrimSpace(m.f.values[6])
-
-	if outcome == "" {
-		m.f.errMsg = "Outcome can't be blank."
-		return m, nil
-	}
-
-	hours, hoursChanged, err := parseBlockHours(hoursRaw, m.f.ctxHours, m.f.ctxClosed)
-	if err != nil {
-		m.f.errMsg = err.Error()
-		return m, nil
-	}
-
-	id := int64(m.f.ctxID)
-	err = tuiStore.UpdateBlockFields(id, store.BlockUpdate{
-		Outcome:       &outcome,
-		ContextReload: &contextReload,
-		Deliverable:   &deliverable,
-		DoneNotes:     &doneNotes,
-		NotDoneNotes:  &notDoneNotes,
-		FilesLinks:    &filesLinks,
-	})
-	if err == nil && hoursChanged {
-		err = tuiStore.SetBlockHours(id, hours)
-	}
-
-	if err != nil {
-		m.err = err
-		m.mode = "browse"
-		return m, nil
-	}
-
-	m.mode = "browse"
-	m.status = "Block updated."
-	if rerr := m.reload(); rerr != nil {
-		m.err = rerr
-	} else {
-		m.err = nil
-	}
-	return m, nil
-}
-
-func (m tuiModel) submitBlockClose() (tea.Model, tea.Cmd) {
-	done := strings.TrimSpace(m.f.values[0])
-	notDone := strings.TrimSpace(m.f.values[1])
-	nextStep := strings.TrimSpace(m.f.values[2])
-	filesLinks := strings.TrimSpace(m.f.values[3])
-	focusRaw := strings.TrimSpace(m.f.values[4])
-	tweak := strings.TrimSpace(m.f.values[5])
-
-	focus, err := strconv.ParseFloat(focusRaw, 64)
-	if err != nil || focus < 1 || focus > 10 {
-		m.f.errMsg = "Focus quality must be a number 1-10."
-		return m, nil
-	}
-
-	err = tuiStore.CloseBlock(int64(m.f.ctxID), store.CloseBlockInput{
-		DoneNotes:    done,
-		NotDoneNotes: notDone,
-		NextStep:     nextStep,
-		FilesLinks:   filesLinks,
-		Focus:        focus,
-		Tweak:        tweak,
-	})
-	if err != nil {
-		m.err = err
-		m.mode = "browse"
-		return m, nil
-	}
-
-	m.mode = "browse"
-	m.status = "Block closed."
-	if rerr := m.reload(); rerr != nil {
-		m.err = rerr
-	} else {
-		m.err = nil
-	}
-	return m, nil
-}
-
-func (m tuiModel) submitGoalAdd() (tea.Model, tea.Cmd) {
-	text := strings.TrimSpace(m.f.values[0])
-	dayRaw := strings.TrimSpace(m.f.values[1])
-
-	if text == "" {
-		m.f.errMsg = "Goal text can't be blank."
-		return m, nil
-	}
-
-	weekStart := m.f.ctxLabel
-	if weekStart == "" {
-		weekStart = util.CurrentWeekStart()
-	}
-
-	day := "Mon"
-	if weekStart == util.CurrentWeekStart() {
-		day = util.Now().Format("Mon")
-	}
-	if dayRaw != "" {
-		canonical, ok := util.ValidDays[strings.ToLower(dayRaw)]
-		if !ok {
-			m.f.errMsg = "Day must be one of: mon tue wed thu fri sat sun."
-			return m, nil
-		}
-		day = canonical
-	}
-
-	_, err := tuiStore.AddGoal(weekStart, day, text)
-	if err != nil {
-		m.err = err
-		m.mode = "browse"
-		return m, nil
-	}
-
-	m.mode = "browse"
-	m.status = fmt.Sprintf("Goal added for %s.", day)
-	if rerr := m.reload(); rerr != nil {
-		m.err = rerr
-	} else {
-		m.err = nil
-	}
-	return m, nil
-}
-
-func (m tuiModel) submitGoalEdit() (tea.Model, tea.Cmd) {
-	text := strings.TrimSpace(m.f.values[0])
-	if text == "" {
-		m.f.errMsg = "Goal text can't be blank."
-		return m, nil
-	}
-
-	err := tuiStore.EditGoal(int64(m.f.ctxID), text)
-	if err != nil {
-		m.err = err
-		m.mode = "browse"
-		return m, nil
-	}
-
-	m.mode = "browse"
-	m.status = "Goal updated."
-	if rerr := m.reload(); rerr != nil {
-		m.err = rerr
-	} else {
-		m.err = nil
-	}
-	return m, nil
-}
-
-func (m tuiModel) submitSleepSave() (tea.Model, tea.Cmd) {
-	hi, qi, fi, wi, di, ni := 0, 1, 2, 3, 4, 5
-	if m.formPurpose == "sleep_update" {
-		wi, hi, qi, fi, di, ni = 0, 1, 2, 3, 4, 5
-	}
-	hoursRaw := strings.TrimSpace(m.f.values[hi])
-	qualityRaw := strings.TrimSpace(m.f.values[qi])
-	feelRaw := strings.TrimSpace(m.f.values[fi])
-	waterRaw := strings.TrimSpace(m.f.values[wi])
-	dayRaw := strings.TrimSpace(m.f.values[di])
-	notes := strings.TrimSpace(m.f.values[ni])
-
-	day := util.TodayDate()
-	if dayRaw != "" {
-		if _, err := time.Parse("2006-01-02", dayRaw); err != nil {
-			m.f.errMsg = "Day must be YYYY-MM-DD."
-			return m, nil
-		}
-		day = dayRaw
-	}
-
-	hours, err := strconv.ParseFloat(hoursRaw, 64)
-	if err != nil || hours < 0 || hours > 24 {
-		m.f.errMsg = "Hours must be a number 0-24."
-		return m, nil
-	}
-	quality, err := strconv.ParseFloat(qualityRaw, 64)
-	if err != nil || quality < 1 || quality > 10 {
-		m.f.errMsg = "Quality must be a number 1-10."
-		return m, nil
-	}
-	feel, err := strconv.ParseFloat(feelRaw, 64)
-	if err != nil || feel < 1 || feel > 10 {
-		m.f.errMsg = "Feel must be a number 1-10."
-		return m, nil
-	}
-	var water any
-	if waterRaw != "" {
-		w, err := strconv.ParseFloat(waterRaw, 64)
-		if err != nil || w < 0 || w > 10 {
-			m.f.errMsg = "Water must be a number 0-10 (liters)."
-			return m, nil
-		}
-		water = w
-	}
-
-	var waterPtr *float64
-	if water != nil {
-		w := water.(float64)
-		waterPtr = &w
-	}
-	err = tuiStore.SaveCheckin(store.CheckinInput{
-		Date:         day,
-		SleepHours:   hours,
-		SleepQuality: quality,
-		Feel:         feel,
-		Water:        waterPtr,
-		Notes:        notes,
-	})
-	if err != nil {
-		m.err = err
-		m.mode = "browse"
-		return m, nil
-	}
-
-	m.mode = "browse"
-	m.status = fmt.Sprintf("Checkin saved for %s.", day)
-	if rerr := m.reload(); rerr != nil {
-		m.err = rerr
-	} else {
-		m.err = nil
-	}
-	return m, nil
-}
-
-func (m tuiModel) submitProjectAdd() (tea.Model, tea.Cmd) {
-	name := strings.TrimSpace(m.f.values[0])
-	if name == "" {
-		m.f.errMsg = "Project name can't be blank."
-		return m, nil
-	}
-
-	added, err := tuiStore.AddProject(name)
-	if err != nil {
-		m.err = err
-		m.mode = "browse"
-		return m, nil
-	}
-
-	m.mode = "browse"
-	if !added {
-		m.status = fmt.Sprintf("Project %q already exists.", name)
-	} else {
-		m.status = fmt.Sprintf("Project %q added.", name)
-	}
-	if rerr := m.reload(); rerr != nil {
-		m.err = rerr
-	} else {
-		m.err = nil
-	}
-	return m, nil
-}
-
-func (m tuiModel) submitProjectRename() (tea.Model, tea.Cmd) {
-	newName := strings.TrimSpace(m.f.values[0])
-	if newName == "" {
-		m.f.errMsg = "Project name can't be blank."
-		return m, nil
-	}
-
-	err := tuiStore.RenameProject(int64(m.f.ctxID), newName)
-	if err != nil {
-		m.f.errMsg = fmt.Sprintf("rename failed (name %q may already exist)", newName)
-		return m, nil
-	}
-
-	m.mode = "browse"
-	m.status = fmt.Sprintf("Renamed project %q to %q.", m.f.ctxLabel, newName)
-	if rerr := m.reload(); rerr != nil {
-		m.err = rerr
-	} else {
-		m.err = nil
-	}
-	return m, nil
-}
-
-func (m tuiModel) executeDelete() (tea.Model, tea.Cmd) {
-	pd := m.pendingDelete
-	var err error
-	switch pd.kind {
-	case "block":
-		err = tuiStore.DeleteBlock(int64(pd.id))
-	case "goal":
-		err = tuiStore.DeleteGoal(int64(pd.id))
-	case "sleep":
-		err = tuiStore.DeleteCheckin(pd.dateKey)
-	case "project":
-		err = tuiStore.DeleteProject(int64(pd.id))
-	}
-
-	m.mode = "browse"
-	if err != nil {
-		m.err = err
-		return m, nil
-	}
-
-	m.status = "Deleted " + pd.label + "."
-	m.err = nil
-	if rerr := m.reload(); rerr != nil {
-		m.err = rerr
-	}
-	return m, nil
-}
-
-func (m *tuiModel) moveGoal(delta int) {
-	w := m.currentGoalWeek()
-	if w == nil || m.goalCurDay < 0 || m.goalCurGoal < 0 {
-		return
-	}
-	goals := w.days[m.goalCurDay].goals
-	i, j := m.goalCurGoal, m.goalCurGoal+delta
-	if j < 0 || j >= len(goals) {
-		return
-	}
-	g1, g2 := goals[i], goals[j]
-
-	if err := tuiStore.SwapGoalOrder(int64(g1.id), int64(g1.order), int64(g2.id), int64(g2.order)); err != nil {
-		m.err = err
-		return
-	}
-
-	m.err = nil
-	if rerr := m.reload(); rerr != nil {
-		m.err = rerr
-		return
-	}
-	m.goalCurGoal = j
 }

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"math"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -43,4 +44,36 @@ func numericCellStyle(selected bool, base lipgloss.Style) lipgloss.Style {
 		return rowSelectedStyle.Align(lipgloss.Right)
 	}
 	return base.Align(lipgloss.Right)
+}
+
+var (
+	subHeaderStyle = lipgloss.NewStyle().Bold(true).Foreground(colBlue)
+	trendStyle     = lipgloss.NewStyle().Foreground(colBlue)
+
+	mutedGoodStyle = lipgloss.NewStyle().Foreground(colSoftGreen)
+	mutedMidStyle  = lipgloss.NewStyle().Foreground(colSoftGold)
+	mutedBadStyle  = lipgloss.NewStyle().Foreground(colSoftRed)
+)
+
+func mutedFocus(n float64) lipgloss.Style {
+	switch {
+	case n <= 0:
+		return dimStyle
+	case n <= 3:
+		return mutedBadStyle
+	case n <= 7:
+		return mutedMidStyle
+	default:
+		return mutedGoodStyle
+	}
+}
+
+// barTrack draws a filled bar plus a dim track so the scale is visible.
+func barTrack(value, top float64, width int, st lipgloss.Style) string {
+	w := 0
+	if top > 0 {
+		w = int(math.Round(value / top * float64(width)))
+	}
+	w = min(max(w, 0), width)
+	return st.Render(strings.Repeat("■", w)) + tableBorderStyle.Render(strings.Repeat("·", width-w))
 }
