@@ -74,11 +74,11 @@ func (f *form) handleKey(msg tea.KeyMsg) (submitted bool) {
 		if s := f.values[f.field]; len(s) > 0 {
 			f.values[f.field] = s[:len(s)-1]
 		}
-	case "tab", "down":
+	case "ctrl+n", "down":
 		f.field = (f.field + 1) % len(f.labels)
 	case "alt+backspace":
 		f.values[f.field] = deleteLastWord(f.values[f.field])
-	case "shift+tab", "up":
+	case "ctrl+b", "up":
 		f.field = (f.field - 1 + len(f.labels)) % len(f.labels)
 	case "ctrl+j":
 		f.values[f.field] += "\n"

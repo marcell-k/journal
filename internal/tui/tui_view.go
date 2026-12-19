@@ -176,9 +176,9 @@ func oneLine(s string) string {
 func (m tuiModel) helpLine() string {
 	switch m.mode {
 	case modeForm:
-		help := "tab/↓: next field  •  shift+tab/↑: prev field  •  enter (last field): save  •  esc: cancel"
+		help := "ctrl+n/↓: next field  •  ctrl+b/↑: prev field  •  enter (last field): save  •  esc: cancel"
 		if m.f.notesField >= 0 && m.f.field == m.f.notesField {
-			help = "tab/↓: next field  •  enter: new line  •  ctrl+s: save  •  esc: cancel"
+			help = "ctrl+n/↓: next field  •  ctrl+b/↑: prev field  •  enter: new line  •  ctrl+s: save  •  esc: cancel"
 		} else if m.f.waterField >= 0 && m.f.field == m.f.waterField {
 			help += "  •  h/l: -0.5/+0.5 L"
 		}
@@ -192,18 +192,7 @@ func (m tuiModel) helpLine() string {
 	case modeHelp:
 		return "any key: close help  •  ctrl+c: quit"
 	}
-	switch m.tab {
-	case tabBlocks:
-		return "?: help  •  ctrl+n/b: switch section  •  ↑↓/jk: move  •  enter: view block  •  n: new  •  s: log shallow  •  u: update  •  c: close  •  d: delete  •  f: filter project  •  r: reload  •  q: quit"
-	case tabGoals:
-		return "?: help  •  ctrl+n/b: switch section  •  ↑↓/jk: move  •  ctrl+j/k: reorder  •  n: new  •  u: update  •  d: delete  •  enter/space: toggle done  •  r: reload  •  q: quit"
-	case tabSleep:
-		return "?: help  •  ctrl+n/b: switch section  •  ↑↓/jk: move  •  n: new  •  u: update  •  d: delete  •  r: reload  •  q: quit"
-	case tabProjects:
-		return "?: help  •  ctrl+n/b: switch section  •  ↑↓/jk: move  •  enter: edit notes in nvim  •  n: new  •  u: rename  •  d: delete  •  r: reload  •  q: quit"
-	default:
-		return "?: help  •  ctrl+n/b: switch section  •  r: reload  •  q: quit"
-	}
+	return "?: help"
 }
 
 func focusStyle(n float64) lipgloss.Style {

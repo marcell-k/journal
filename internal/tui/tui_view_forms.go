@@ -264,8 +264,8 @@ func (m tuiModel) viewHelp() string {
 			{"n / u / d", "add / rename / delete project"},
 		}},
 		{"Forms & prompts", []helpEntry{
-			{"tab / ↓", "next field"},
-			{"shift+tab / ↑", "previous field"},
+			{"ctrl+n / ↓", "next field"},
+			{"ctrl+b / ↑", "previous field"},
 			{"enter", "save on last field (newline in Notes)"},
 			{"ctrl+s", "save from Notes field"},
 			{"h / l", "adjust water in Water (L) field"},
