@@ -267,7 +267,7 @@ type tuiBlockDetail struct {
 	project, outcome, contextReload string
 
 	deliverable, doneNotes, notDoneNotes string
-	nextStep, filesLinks, tweak          string
+	nextStep, filesLinks, notes, tweak   string
 	blockType                            string
 
 	focus *float64

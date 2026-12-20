@@ -20,8 +20,13 @@ type form struct {
 	field  int
 	errMsg string
 
-	waterField int // index of the Water (L) field; -1 when the form has none
-	notesField int // index of the multi-line Notes field; -1 when the form has none
+	waterField int            // index of the Water (L) field; -1 when the form has none
+	noteFields map[int]bool   // indices of multi-line note fields
+	noteLabels map[int]string // label for each multi-line note field
+
+	suggestions  []string // values cycled with ↑/↓ on suggestField, e.g. recent outcomes
+	suggestField int      // index of the field that cycles suggestions; -1 when none
+	suggestIdx   int      // current suggestion, -1 when none selected
 
 	ctxID     int    // e.g. block id, goal id, project id being edited
 	ctxLabel  string // e.g. the project's old name, for a friendly status message
@@ -33,21 +38,83 @@ func newForm(title string, labels []string, values []string) form {
 	if values == nil {
 		values = make([]string, len(labels))
 	}
-	f := form{title: title, labels: labels, values: values, waterField: -1, notesField: -1}
+	f := form{
+		title:        title,
+		labels:       labels,
+		values:       values,
+		waterField:   -1,
+		noteFields:   make(map[int]bool),
+		noteLabels:   make(map[int]string),
+		suggestField: -1,
+		suggestIdx:   -1,
+	}
 	for i, label := range labels {
 		switch label {
+		case "Outcome":
+			f.suggestField = i
 		case "Water (L)":
 			f.waterField = i
-		case "Notes":
-			f.notesField = i
+		}
+		if isNoteFieldLabel(label) {
+			f.noteFields[i] = true
+			f.noteLabels[i] = label
 		}
 	}
 	return f
 }
 
+// isNoteFieldLabel reports whether label is a free-form note rendered as a
+// multi-line box, matching the wellness Notes field.
+func isNoteFieldLabel(label string) bool {
+	switch strings.ToLower(strings.TrimSpace(label)) {
+	case "note", "notes", "next step", "tweak", "description":
+		return true
+	}
+	return strings.Contains(strings.ToLower(label), "note")
+}
+
+func (f form) isNoteField(i int) bool {
+	return f.noteFields[i]
+}
+
+// cycleSuggestion moves the focused field through its suggestions and reports
+// whether the key was consumed. The first press picks the newest suggestion;
+// later presses step from there, wrapping at both ends.
+func (f *form) cycleSuggestion(delta int) bool {
+	if f.suggestField < 0 || f.field != f.suggestField || len(f.suggestions) == 0 {
+		return false
+	}
+	if f.suggestIdx < 0 {
+		f.suggestIdx = 0
+	} else {
+		f.suggestIdx = wrapIndex(f.suggestIdx, len(f.suggestions), delta)
+	}
+	f.values[f.field] = f.suggestions[f.suggestIdx]
+	return true
+}
+
 func (f *form) handleKey(msg tea.KeyMsg) (submitted bool) {
-	// The Notes field is a multi-line box: enter adds a line, ctrl+s saves.
-	if f.field == f.notesField && f.notesField >= 0 {
+	key := msg.String()
+	// Any key other than the suggestion arrows ends the current cycle, so the
+	// next arrow press starts again from the newest suggestion.
+	if key != "up" && key != "down" {
+		f.suggestIdx = -1
+	}
+
+	// ↑/↓ cycle suggestions on the matching field (e.g. recent outcomes) and
+	// move between fields everywhere else.
+	if key == "up" || key == "down" {
+		delta := -1
+		if key == "down" {
+			delta = 1
+		}
+		if f.cycleSuggestion(delta) {
+			return false
+		}
+	}
+
+	// Note fields are multi-line boxes: enter adds a line, ctrl+s saves.
+	if f.isNoteField(f.field) {
 		switch msg.String() {
 		case "enter":
 			f.values[f.field] += "\n"
@@ -106,7 +173,7 @@ var (
 	blockUpdateFieldLabels = []string{
 		"Outcome", "Context reload",
 		"Deliverable", "Done", "Not done",
-		"Files/links", "Hours",
+		"Files/links", "Hours", "Note",
 	}
 	blockStartFieldLabels    = []string{"Outcome", "Context reload"}
 	blockLogFieldLabels      = []string{"Outcome", "Description", "Hours"}

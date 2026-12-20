@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS blocks (
     not_done_notes  TEXT,
     next_step       TEXT,
     files_links     TEXT,
+    notes           TEXT,
 
     focus_quality REAL CHECK (focus_quality BETWEEN 1 AND 10),
     block_type      TEXT NOT NULL DEFAULT 'deep',

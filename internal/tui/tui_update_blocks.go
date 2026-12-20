@@ -12,6 +12,9 @@ import (
 
 const noProjectsMsg = "No projects yet — switch to the Projects tab and press n to add one."
 
+// recentOutcomeLimit caps how many past outcomes the Outcome field cycles.
+const recentOutcomeLimit = 5
+
 // ---------- blocks tab: key actions ----------
 
 func (m tuiModel) blocksNew() (tea.Model, tea.Cmd) {
@@ -67,7 +70,7 @@ func (m tuiModel) blocksUpdate() (tea.Model, tea.Cmd) {
 		m.f = newForm(fmt.Sprintf("Updating block #%d", b.blockNum), blockUpdateFieldLabels, []string{
 			valOrEmpty(d.outcome), valOrEmpty(d.contextReload),
 			valOrEmpty(d.deliverable), valOrEmpty(d.doneNotes), valOrEmpty(d.notDoneNotes),
-			valOrEmpty(d.filesLinks), hoursStr,
+			valOrEmpty(d.filesLinks), hoursStr, valOrEmpty(d.notes),
 		})
 		m.f.field = 2
 	}
@@ -175,6 +178,11 @@ func (m tuiModel) updateStartProject(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.f.hints[0] = previousBlockHint(p.id)
 		}
 		m.f.ctxID = p.id
+		if outcomes, err := tuiStore.RecentOutcomes(int64(p.id), recentOutcomeLimit); err != nil {
+			m.err = err
+		} else {
+			m.f.suggestions = outcomes
+		}
 		return m, nil
 	}
 	return m, nil
@@ -273,6 +281,7 @@ func (m tuiModel) submitBlockUpdate() (tea.Model, tea.Cmd) {
 	notDoneNotes := m.formValue(4)
 	filesLinks := m.formValue(5)
 	hoursRaw := m.formValue(6)
+	note := m.formValue(7)
 
 	if outcome == "" {
 		return m.rejectForm("Outcome can't be blank.")
@@ -291,6 +300,7 @@ func (m tuiModel) submitBlockUpdate() (tea.Model, tea.Cmd) {
 		DoneNotes:     &doneNotes,
 		NotDoneNotes:  &notDoneNotes,
 		FilesLinks:    &filesLinks,
+		Notes:         &note,
 	})
 	if err == nil && hoursChanged {
 		err = tuiStore.SetBlockHours(id, hours)
@@ -333,7 +343,7 @@ func (m tuiModel) submitBlockAppendNote() (tea.Model, tea.Cmd) {
 	if note == "" {
 		return m.rejectForm("Note can't be blank.")
 	}
-	err := tuiStore.AppendBlockFields(int64(m.f.ctxID), store.BlockAppend{DoneNotes: note})
+	err := tuiStore.AppendBlockFields(int64(m.f.ctxID), store.BlockAppend{Notes: note})
 	if err != nil {
 		return m.failForm(err)
 	}

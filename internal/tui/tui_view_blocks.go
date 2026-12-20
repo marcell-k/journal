@@ -172,6 +172,7 @@ func (m tuiModel) viewBlockDetail() string {
 	row("Not done", d.notDoneNotes)
 	row("Next step", d.nextStep)
 	row("Files/links", d.filesLinks)
+	row("Note", d.notes)
 	focus := emptyCell
 	if d.focus != nil {
 		focus = strconv.FormatFloat(*d.focus, 'f', 1, 64)

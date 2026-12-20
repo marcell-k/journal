@@ -31,6 +31,7 @@ type BlockDetail struct {
 	NotDoneNotes  sql.NullString
 	NextStep      sql.NullString
 	FilesLinks    sql.NullString
+	Notes         sql.NullString
 	FocusQuality  sql.NullFloat64
 	BlockType     string
 	Tweak         sql.NullString
@@ -46,6 +47,7 @@ type BlockUpdate struct {
 	NotDoneNotes  *string
 	NextStep      *string
 	FilesLinks    *string
+	Notes         *string
 	Tweak         *string
 }
 
@@ -53,6 +55,7 @@ type BlockAppend struct {
 	DoneNotes   string
 	Deliverable string
 	FilesLinks  string
+	Notes       string
 }
 
 type CloseBlockInput struct {
@@ -85,6 +88,42 @@ func (s *Store) OpenBlock() (*OpenBlock, error) {
 		ob.Project = project.String
 	}
 	return &ob, nil
+}
+
+// RecentOutcomes returns up to limit distinct, non-empty outcomes from the
+// project's most recent blocks, newest first. Outcomes are compared
+// case-insensitively so the same wording is not suggested twice.
+func (s *Store) RecentOutcomes(projectID int64, limit int) ([]string, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	rows, err := s.DB.Query(`
+		SELECT TRIM(outcome) FROM blocks
+		WHERE project_id = ? AND TRIM(COALESCE(outcome, '')) != ''
+		ORDER BY created_at DESC, id DESC`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []string
+	seen := make(map[string]bool)
+	for rows.Next() {
+		var outcome string
+		if err := rows.Scan(&outcome); err != nil {
+			return nil, err
+		}
+		key := strings.ToLower(outcome)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, outcome)
+		if len(out) == limit {
+			break
+		}
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) StartBlock(projectID int64, outcome, contextReload string, now time.Time) (int64, int, error) {
@@ -220,6 +259,11 @@ func (s *Store) AppendBlockFields(id int64, in BlockAppend) error {
 			return err
 		}
 	}
+	if in.Notes != "" {
+		if err := appendField(tx, id, "notes", in.Notes); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -251,6 +295,7 @@ func (s *Store) UpdateBlockFields(id int64, u BlockUpdate) error {
 	add("not_done_notes", u.NotDoneNotes)
 	add("next_step", u.NextStep)
 	add("files_links", u.FilesLinks)
+	add("notes", u.Notes)
 	add("tweak", u.Tweak)
 	if len(sets) == 0 {
 		return nil
@@ -299,14 +344,14 @@ func (s *Store) BlockDetail(id int64) (*BlockDetail, error) {
 	err := s.DB.QueryRow(`
 		SELECT b.id, CAST(b.date AS TEXT), b.block_num, b.day, p.name, b.outcome,
 		       b.context_reload, b.deliverable, b.done_notes, b.not_done_notes,
-		       b.next_step, b.files_links, b.focus_quality, b.block_type, b.tweak,
+		       b.next_step, b.files_links, b.notes, b.focus_quality, b.block_type, b.tweak,
 		       CAST(b.created_at AS TEXT), CAST(b.closed_at AS TEXT)
 		FROM blocks b LEFT JOIN projects p ON p.id = b.project_id
 		WHERE b.id = ?`, id,
 	).Scan(
 		&d.ID, &d.Date, &d.BlockNum, &d.Day, &project, &d.Outcome,
 		&d.ContextReload, &d.Deliverable, &d.DoneNotes, &d.NotDoneNotes,
-		&d.NextStep, &d.FilesLinks, &d.FocusQuality, &d.BlockType, &d.Tweak,
+		&d.NextStep, &d.FilesLinks, &d.Notes, &d.FocusQuality, &d.BlockType, &d.Tweak,
 		&d.CreatedAt, &d.ClosedAt,
 	)
 	if err != nil {

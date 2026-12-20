@@ -440,6 +440,7 @@ func loadBlockDetail(id int) (tuiBlockDetail, error) {
 		notDoneNotes:  util.NullOr(bd.NotDoneNotes),
 		nextStep:      util.NullOr(bd.NextStep),
 		filesLinks:    util.NullOr(bd.FilesLinks),
+		notes:         util.NullOr(bd.Notes),
 		tweak:         util.NullOr(bd.Tweak),
 		blockType:     bd.BlockType,
 		createdAt:     bd.CreatedAt,

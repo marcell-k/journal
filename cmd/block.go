@@ -69,6 +69,7 @@ var blockUpdateCmd = &cobra.Command{
 		outcome, contextReload, deliverable := detail.Outcome, detail.ContextReload, detail.Deliverable
 		doneNotes, notDoneNotes, nextStep := detail.DoneNotes, detail.NotDoneNotes, detail.NextStep
 		filesLinks, tweak := detail.FilesLinks, detail.Tweak
+		notes := detail.Notes
 
 		reader := bufio.NewReader(os.Stdin)
 		askField := func(label string, cur *sql.NullString) bool {
@@ -96,6 +97,7 @@ var blockUpdateCmd = &cobra.Command{
 			{"Not done notes", &notDoneNotes},
 			{"Next step", &nextStep},
 			{"Files/links", &filesLinks},
+			{"Note", &notes},
 			{"Tweak", &tweak},
 		}
 
@@ -125,6 +127,7 @@ var blockUpdateCmd = &cobra.Command{
 			NotDoneNotes:  strPtr(notDoneNotes),
 			NextStep:      strPtr(nextStep),
 			FilesLinks:    strPtr(filesLinks),
+			Notes:         strPtr(notes),
 			Tweak:         strPtr(tweak),
 		})
 		if err != nil {
@@ -317,6 +320,7 @@ var blockShowCmd = &cobra.Command{
 		printField("Not done", d.NotDoneNotes)
 		printField("Next step", d.NextStep)
 		printField("Files/links", d.FilesLinks)
+		printField("Note", d.Notes)
 		focusStr := "-"
 		if d.FocusQuality.Valid {
 			focusStr = strconv.FormatFloat(d.FocusQuality.Float64, 'f', 1, 64)

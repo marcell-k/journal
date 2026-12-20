@@ -25,8 +25,8 @@ func (m tuiModel) viewForm() string {
 		if i == m.f.field {
 			marker = cursorStyle.Render("> ")
 		}
-		if i == m.f.notesField {
-			// Notes gets a multi-line box instead of an inline field.
+		if m.f.isNoteField(i) {
+			// Note fields get a multi-line box instead of an inline field.
 			fmt.Fprintf(&b, "%s%-*s\n", marker, labelWidth+1, label+":")
 			areaWidth := 60
 			if m.width > 0 {
@@ -34,13 +34,13 @@ func (m tuiModel) viewForm() string {
 			}
 			areaWidth = max(24, min(areaWidth, 120))
 			b.WriteString(lipgloss.NewStyle().PaddingLeft(2).Render(
-				renderNotesArea(m.f.values[i], areaWidth, notesAreaLines, i == m.f.field)))
+				renderNotesArea(m.f.values[i], areaWidth, notesAreaLines, i == m.f.field, notePlaceholder(label))))
 			b.WriteString("\n")
 			continue
 		}
 		val := strings.ReplaceAll(m.f.values[i], "\n", dimStyle.Render("")+"\n"+strings.Repeat(" ", labelWidth+3))
 		fmt.Fprintf(&b, "%s%-*s %s\n", marker, labelWidth+1, label+":", val)
-		if i < len(m.f.hints) && m.f.hints[i] != "" {
+		if hint := m.formHint(i); hint != "" {
 			budget := 100
 			if m.width > 0 {
 				if w := m.width - (labelWidth + 5); w < budget {
@@ -50,8 +50,8 @@ func (m tuiModel) viewForm() string {
 			if budget < 20 {
 				budget = 20
 			}
-			hint := truncate(oneLine(m.f.hints[i]), budget)
-			fmt.Fprintf(&b, "%s%s\n", strings.Repeat(" ", labelWidth+4), dimStyle.Render(hint))
+			fmt.Fprintf(&b, "%s%s\n", strings.Repeat(" ", labelWidth+4),
+				dimStyle.Render(truncate(oneLine(hint), budget)))
 		}
 	}
 	if m.f.errMsg != "" {
@@ -62,12 +62,39 @@ func (m tuiModel) viewForm() string {
 	return b.String()
 }
 
-// notesAreaLines is the height of the multi-line Notes box in the checkin form.
+// formHint returns the grey hint shown under field i: its static hint plus,
+// for the suggestion field, the current position in the cycle.
+func (m tuiModel) formHint(i int) string {
+	hint := ""
+	if i < len(m.f.hints) {
+		hint = m.f.hints[i]
+	}
+	if i != m.f.suggestField || len(m.f.suggestions) == 0 {
+		return hint
+	}
+	extra := "↕ ↑/↓ recent outcomes"
+	if m.f.suggestIdx >= 0 {
+		extra = fmt.Sprintf("↕ %d/%d recent", m.f.suggestIdx+1, len(m.f.suggestions))
+	}
+	if hint != "" {
+		return hint + " · " + extra
+	}
+	return extra
+}
+
+// notesAreaLines is the height of the multi-line Notes box in forms.
 const notesAreaLines = 5
+
+func notePlaceholder(label string) string {
+	if strings.EqualFold(strings.TrimSpace(label), "Notes") {
+		return "Write how the day went…"
+	}
+	return "Write a note…"
+}
 
 // renderNotesArea draws a fixed-size box with wrapped, tail-scrolled notes and
 // a cursor at the end of the text while the field is focused.
-func renderNotesArea(value string, width, height int, focused bool) string {
+func renderNotesArea(value string, width, height int, focused bool, placeholder string) string {
 	if width < 16 {
 		width = 16
 	}
@@ -91,7 +118,7 @@ func renderNotesArea(value string, width, height int, focused bool) string {
 
 	var lines []string
 	if value == "" {
-		lines = []string{dimStyle.Render(truncate("Write how the day went…", textWidth))}
+		lines = []string{dimStyle.Render(truncate(placeholder, textWidth))}
 	} else {
 		lines = wrapText(value, textWidth)
 	}
@@ -264,10 +291,10 @@ func (m tuiModel) viewHelp() string {
 			{"n / u / d", "add / rename / delete project"},
 		}},
 		{"Forms & prompts", []helpEntry{
-			{"ctrl+n / ↓", "next field"},
-			{"ctrl+b / ↑", "previous field"},
-			{"enter", "save on last field (newline in Notes)"},
-			{"ctrl+s", "save from Notes field"},
+			{"ctrl+n / ctrl+b", "next / previous field"},
+			{"↑ / ↓", "cycle last 5 outcomes on Outcome, else move field"},
+			{"enter", "save on last field (newline in note fields)"},
+			{"ctrl+s", "save from a note field"},
 			{"h / l", "adjust water in Water (L) field"},
 			{"y / n", "confirm / cancel delete prompt"},
 			{"esc", "cancel form or prompt"},

@@ -177,7 +177,7 @@ func (m tuiModel) helpLine() string {
 	switch m.mode {
 	case modeForm:
 		help := "ctrl+n/↓: next field  •  ctrl+b/↑: prev field  •  enter (last field): save  •  esc: cancel"
-		if m.f.notesField >= 0 && m.f.field == m.f.notesField {
+		if m.f.isNoteField(m.f.field) {
 			help = "ctrl+n/↓: next field  •  ctrl+b/↑: prev field  •  enter: new line  •  ctrl+s: save  •  esc: cancel"
 		} else if m.f.waterField >= 0 && m.f.field == m.f.waterField {
 			help += "  •  h/l: -0.5/+0.5 L"

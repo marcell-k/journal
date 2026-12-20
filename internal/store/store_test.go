@@ -63,11 +63,28 @@ func TestBlockLifecycle(t *testing.T) {
 	if err := st.AppendBlockFields(id, store.BlockAppend{DoneNotes: "second"}); err != nil {
 		t.Fatalf("append done notes: %v", err)
 	}
+	if err := st.AppendBlockFields(id, store.BlockAppend{Notes: "first note"}); err != nil {
+		t.Fatalf("append note: %v", err)
+	}
+	if err := st.AppendBlockFields(id, store.BlockAppend{Notes: "second note"}); err != nil {
+		t.Fatalf("append second note: %v", err)
+	}
+	snapshot, err := st.BlockDetail(id)
+	if err != nil {
+		t.Fatalf("detail before update: %v", err)
+	}
+	if snapshot.Notes.String != "first note | second note" {
+		t.Fatalf("appended notes = %q, want %q", snapshot.Notes.String, "first note | second note")
+	}
+	if snapshot.DoneNotes.String != "first | second" {
+		t.Fatalf("done notes changed by notes append: %q", snapshot.DoneNotes.String)
+	}
 
 	if err := st.UpdateBlockFields(id, store.BlockUpdate{
 		Outcome:    strPtr("Ship shared store"),
 		NextStep:   strPtr("write tests"),
 		FilesLinks: strPtr("internal/store"),
+		Notes:      strPtr("edited note"),
 	}); err != nil {
 		t.Fatalf("update fields: %v", err)
 	}
@@ -96,6 +113,12 @@ func TestBlockLifecycle(t *testing.T) {
 	}
 	if !d.FilesLinks.Valid || d.FilesLinks.String != "internal/store | internal/store" {
 		t.Fatalf("files links = %+v", d.FilesLinks)
+	}
+	if !d.Notes.Valid || d.Notes.String != "edited note" {
+		t.Fatalf("notes = %+v", d.Notes)
+	}
+	if !d.DoneNotes.Valid || d.DoneNotes.String != "first | second" {
+		t.Fatalf("done notes = %+v", d.DoneNotes)
 	}
 	if !d.ClosedAt.Valid {
 		t.Fatal("closed_at should be set")
@@ -179,6 +202,50 @@ func TestLogShallowBlock(t *testing.T) {
 	}
 	if num != 2 {
 		t.Fatalf("second num = %d, want 2", num)
+	}
+}
+
+func TestRecentOutcomes(t *testing.T) {
+	st := newTestStore(t)
+	work, _ := st.ProjectByName("work")
+	if _, err := st.AddProject("other"); err != nil {
+		t.Fatalf("add project: %v", err)
+	}
+	other, _ := st.ProjectByName("other")
+
+	log := func(projectID int64, outcome string, day int) {
+		t.Helper()
+		end := time.Date(2026, 12, day, 12, 0, 0, 0, util.DisplayLocation)
+		if _, _, err := st.LogShallowBlock(projectID, outcome, "", 1, end); err != nil {
+			t.Fatalf("log %q: %v", outcome, err)
+		}
+	}
+	log(work.ID, "Alpha", 1)
+	log(work.ID, "Beta", 2)
+	log(work.ID, "Gamma", 3)
+	log(work.ID, "Delta", 4)
+	log(work.ID, "Epsilon", 5)
+	log(work.ID, "Zeta", 6)
+	log(work.ID, "   ", 7)  // blank outcome, ignored
+	log(work.ID, "zeta", 8) // case-insensitive duplicate of Zeta
+	log(other.ID, "Other project", 9)
+
+	got, err := st.RecentOutcomes(work.ID, 5)
+	if err != nil {
+		t.Fatalf("recent outcomes: %v", err)
+	}
+	want := []string{"zeta", "Epsilon", "Delta", "Gamma", "Beta"}
+	if len(got) != len(want) {
+		t.Fatalf("recent outcomes = %q, want %q", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("recent outcomes = %q, want %q", got, want)
+		}
+	}
+
+	if got, err := st.RecentOutcomes(work.ID, 0); err != nil || len(got) != 0 {
+		t.Fatalf("limit 0 = %q, %v; want empty", got, err)
 	}
 }
 
