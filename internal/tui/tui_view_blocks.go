@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -151,50 +150,37 @@ func (m tuiModel) viewBlockDetail() string {
 	var b strings.Builder
 	header := fmt.Sprintf("Block #%d (id=%d) — %s (%s)", d.blockNum, d.id, util.DateOnly(d.date), d.day)
 	if d.closedAt != nil {
-		closedTime := *d.closedAt
-		if ct, err := util.ParseTimestamp(*d.closedAt); err == nil {
-			closedTime = ct.In(util.DisplayLocation).Format(util.TimeLayout)
-		}
-		header += fmt.Sprintf(" — closed %s", closedTime)
+		header += " — closed " + util.FormatLocalTimestamp(*d.closedAt, util.TimeLayout)
 	}
 	b.WriteString(bannerStyle.Render(header))
 	b.WriteString("\n")
 
-	row := func(label, val string) {
-		fmt.Fprintf(&b, "%-16s %s\n", label+":", emptyOr(val))
-	}
-
-	row("Project", d.project)
-	row("Outcome", d.outcome)
-	row("Context reload", d.contextReload)
-	row("Deliverable", d.deliverable)
-	row("Done", d.doneNotes)
-	row("Not done", d.notDoneNotes)
-	row("Next step", d.nextStep)
-	row("Files/links", d.filesLinks)
-	row("Note", d.notes)
+	detailRow(&b, "Project", d.project)
+	detailRow(&b, "Outcome", d.outcome)
+	detailRow(&b, "Context reload", d.contextReload)
+	detailRow(&b, "Deliverable", d.deliverable)
+	detailRow(&b, "Done", d.doneNotes)
+	detailRow(&b, "Not done", d.notDoneNotes)
+	detailRow(&b, "Next step", d.nextStep)
+	detailRow(&b, "Files/links", d.filesLinks)
+	detailRow(&b, "Note", d.notes)
 	focus := emptyCell
 	if d.focus != nil {
-		focus = strconv.FormatFloat(*d.focus, 'f', 1, 64)
+		focus = formatRating(*d.focus)
 	}
-	row("Focus quality", focus)
-	row("Tweak", d.tweak)
+	detailRow(&b, "Focus quality", focus)
+	detailRow(&b, "Tweak", d.tweak)
+
 	// One dim summary line: created → closed · duration
-	created := d.createdAt
-	var createdT time.Time
-	createdOK := false
-	if ct, err := util.ParseTimestamp(d.createdAt); err == nil {
-		created = ct.In(util.DisplayLocation).Format(util.DateTimeLayout)
-		createdT, createdOK = ct, true
-	}
+	created := util.FormatLocalTimestamp(d.createdAt, util.DateTimeLayout)
+	createdT, createdErr := util.ParseTimestamp(d.createdAt)
+	createdOK := createdErr == nil
 	line := created + " → open"
 	if d.closedAt != nil {
-		closed, dur := *d.closedAt, ""
-		if ct2, err := util.ParseTimestamp(*d.closedAt); err == nil {
-			closed = ct2.In(util.DisplayLocation).Format(util.TimeLayout)
-			if createdOK {
-				dur = " · " + util.FormatDuration(ct2.Sub(createdT))
-			}
+		closed := util.FormatLocalTimestamp(*d.closedAt, util.TimeLayout)
+		dur := ""
+		if ct, err := util.ParseTimestamp(*d.closedAt); err == nil && createdOK {
+			dur = " · " + util.FormatDuration(ct.Sub(createdT))
 		}
 		line = created + " → " + closed + dur
 	}

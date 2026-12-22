@@ -188,17 +188,6 @@ func (m tuiModel) updateStartProject(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m tuiModel) updateBlockDetail(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "ctrl+c":
-		return m, tea.Quit
-	case "esc", "enter", "q":
-		m.mode = modeBrowse
-		return m, nil
-	}
-	return m, nil
-}
-
 // ---------- block form submit handlers ----------
 
 func (m tuiModel) submitBlockStart() (tea.Model, tea.Cmd) {

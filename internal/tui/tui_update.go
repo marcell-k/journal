@@ -38,8 +38,8 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateFormMode(msg)
 		case modeStartProj:
 			return m.updateStartProject(msg)
-		case modeBlockDetail:
-			return m.updateBlockDetail(msg)
+		case modeBlockDetail, modeSleepDetail:
+			return m.updateDetailMode(msg)
 		case modeConfirm:
 			return m.updateConfirmDelete(msg)
 		case modeHelp:
@@ -167,11 +167,27 @@ func (m tuiModel) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if msg.String() == "enter" {
 				return m.blocksEnter()
 			}
+		case tabSleep:
+			if msg.String() == "enter" {
+				return m.sleepEnter()
+			}
 		case tabProjects:
 			if msg.String() == "enter" {
 				return m.projectsEnter()
 			}
 		}
+	}
+	return m, nil
+}
+
+// updateDetailMode handles keys shared by the read-only detail views.
+func (m tuiModel) updateDetailMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "esc", "enter", "q":
+		m.mode = modeBrowse
+		return m, nil
 	}
 	return m, nil
 }

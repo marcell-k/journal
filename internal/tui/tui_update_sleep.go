@@ -53,6 +53,15 @@ func (m tuiModel) sleepDelete() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m tuiModel) sleepEnter() (tea.Model, tea.Cmd) {
+	if len(m.sleep) == 0 {
+		return m, nil
+	}
+	m.sleepDetail = m.sleep[m.sleepCur]
+	m.mode = modeSleepDetail
+	return m, nil
+}
+
 // ---------- sleep form submit handler ----------
 
 func (m tuiModel) submitSleepSave() (tea.Model, tea.Cmd) {

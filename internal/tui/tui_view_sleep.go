@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -100,8 +99,8 @@ func (m tuiModel) viewSleep() string {
 		t.Row(
 			dateCell,
 			fmt.Sprintf("%.1f", s.hours),
-			strconv.FormatFloat(s.quality, 'f', 1, 64),
-			strconv.FormatFloat(s.feel, 'f', 1, 64),
+			formatRating(s.quality),
+			formatRating(s.feel),
 			waterStr,
 			notesStr,
 		)
@@ -122,6 +121,44 @@ func (m tuiModel) viewSleep() string {
 		sumHours/n, sumQuality/n, sumFeel/n, avgWaterStr, len(m.sleep), weeksToShow,
 	)))
 	b.WriteString("\n")
+
+	return b.String()
+}
+
+func (m tuiModel) viewSleepDetail() string {
+	s := m.sleepDetail
+
+	var b strings.Builder
+	b.WriteString(bannerStyle.Render(fmt.Sprintf("Checkin — %s (%s)", s.date, s.weekday)))
+	b.WriteString("\n")
+
+	detailRow(&b, "Sleep", fmt.Sprintf("%.1f h", s.hours))
+	detailRow(&b, "Quality", ratingStyle(s.quality).Render(formatRating(s.quality)))
+	detailRow(&b, "Feel", ratingStyle(s.feel).Render(formatRating(s.feel)))
+	water := emptyCell
+	if s.hasWater {
+		water = waterBar(s.water)
+	}
+	detailRow(&b, "Water", water)
+
+	b.WriteString("\n")
+	b.WriteString(subHeaderStyle.Render("Notes"))
+	b.WriteString("\n")
+	if note := strings.TrimSpace(s.notes); note == "" {
+		b.WriteString(dimStyle.Render("No notes."))
+		b.WriteString("\n")
+	} else {
+		for _, line := range wrapText(note, m.contentWidth()) {
+			b.WriteString(line)
+			b.WriteString("\n")
+		}
+	}
+
+	if s.createdAt != "" {
+		b.WriteString("\n")
+		b.WriteString(dimStyle.Render("logged " + util.FormatLocalTimestamp(s.createdAt, util.DateTimeLayout)))
+		b.WriteString("\n")
+	}
 
 	return b.String()
 }

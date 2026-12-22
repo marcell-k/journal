@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/marcell-k/journal-tui/internal/util"
+
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -121,6 +123,57 @@ func TestNoteFieldsRecognisedAcrossForms(t *testing.T) {
 	}
 	if !f.handleKey(tea.KeyMsg{Type: tea.KeyCtrlS}) {
 		t.Fatal("ctrl+s should submit from a note field")
+	}
+}
+
+func TestWellnessEnterOpensDetail(t *testing.T) {
+	m := tuiModel{
+		mode: modeBrowse,
+		tab:  tabSleep,
+		sleep: []tuiSleep{{
+			date: "2026-12-20", weekday: "Sun",
+			hours: 7.5, quality: 8, feel: 6,
+			water: 2.5, hasWater: true,
+			notes: "long note here", createdAt: "2026-12-20 07:12:00",
+		}},
+	}
+
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	got, ok := next.(tuiModel)
+	if !ok {
+		t.Fatalf("Update returned %T, want tuiModel", next)
+	}
+	if got.mode != modeSleepDetail {
+		t.Fatalf("mode after enter = %q, want %q", got.mode, modeSleepDetail)
+	}
+	view := got.viewSleepDetail()
+	logged := "logged " + util.FormatLocalTimestamp("2026-12-20 07:12:00", util.DateTimeLayout)
+	for _, want := range []string{"2026-12-20", "Sun", "7.5 h", "2.5", "long note here", logged} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("detail view missing %q:\n%s", want, view)
+		}
+	}
+
+	next, _ = got.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	got, ok = next.(tuiModel)
+	if !ok {
+		t.Fatalf("Update returned %T, want tuiModel", next)
+	}
+	if got.mode != modeBrowse {
+		t.Fatalf("mode after esc = %q, want %q", got.mode, modeBrowse)
+	}
+}
+
+func TestWellnessEnterWithoutCheckins(t *testing.T) {
+	m := tuiModel{mode: modeBrowse, tab: tabSleep}
+
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	got, ok := next.(tuiModel)
+	if !ok {
+		t.Fatalf("Update returned %T, want tuiModel", next)
+	}
+	if got.mode != modeBrowse {
+		t.Fatalf("mode after enter with no checkins = %q, want %q", got.mode, modeBrowse)
 	}
 }
 

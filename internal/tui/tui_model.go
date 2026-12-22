@@ -22,8 +22,9 @@ type tuiModel struct {
 	goalCurDay       int
 	goalCurGoal      int
 
-	sleep    []tuiSleep
-	sleepCur int
+	sleep       []tuiSleep
+	sleepCur    int
+	sleepDetail tuiSleep
 
 	metrics                   []tuiMetric
 	correlation               tuiCorrelation
@@ -366,11 +367,12 @@ func loadTUISleep(weekStart string) ([]tuiSleep, error) {
 	var out []tuiSleep
 	for _, c := range checkins {
 		s := tuiSleep{
-			date:    util.DateOnly(c.Date),
-			hours:   c.SleepHours,
-			quality: c.SleepQuality,
-			feel:    c.Feel,
-			notes:   c.Notes,
+			date:      util.DateOnly(c.Date),
+			hours:     c.SleepHours,
+			quality:   c.SleepQuality,
+			feel:      c.Feel,
+			notes:     c.Notes,
+			createdAt: c.CreatedAt,
 		}
 		if c.Water != nil {
 			s.water = *c.Water

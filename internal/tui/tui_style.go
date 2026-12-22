@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"math"
 	"strings"
 
@@ -10,6 +11,14 @@ import (
 
 // emptyCell is the shared placeholder for missing or optional values.
 const emptyCell = "–"
+
+// detailLabelWidth is the label column width shared by read-only detail views.
+const detailLabelWidth = 16
+
+// detailRow writes one "Label: value" line of a read-only detail view.
+func detailRow(b *strings.Builder, label, val string) {
+	fmt.Fprintf(b, "%-*s %s\n", detailLabelWidth, label+":", emptyOr(val))
+}
 
 // emptyOr renders an empty or model-level "-" value as the shared placeholder.
 func emptyOr(s string) string {

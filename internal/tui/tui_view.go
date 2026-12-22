@@ -47,6 +47,8 @@ func (m tuiModel) viewInner() string {
 		b.WriteString(m.viewStartProject())
 	case modeBlockDetail:
 		b.WriteString(m.viewBlockDetail())
+	case modeSleepDetail:
+		b.WriteString(m.viewSleepDetail())
 	case modeConfirm:
 		b.WriteString(m.viewConfirmDelete())
 	case modeHelp:
@@ -187,7 +189,7 @@ func (m tuiModel) helpLine() string {
 		return "y/enter: confirm delete  •  n/esc: cancel"
 	case modeStartProj:
 		return "↑↓/jk: move  •  enter: pick project  •  esc: cancel"
-	case modeBlockDetail:
+	case modeBlockDetail, modeSleepDetail:
 		return "esc/enter/q: back to list"
 	case modeHelp:
 		return "any key: close help  •  ctrl+c: quit"
@@ -195,10 +197,11 @@ func (m tuiModel) helpLine() string {
 	return "?: help"
 }
 
-func focusStyle(n float64) lipgloss.Style {
+// ratingStyle colors a 1-10 rating without table cell padding.
+func ratingStyle(n float64) lipgloss.Style {
 	switch {
 	case n <= 0:
-		return tableCellStyle
+		return dimStyle
 	case n <= 3:
 		return focusLowStyle
 	case n <= 7:
@@ -208,11 +211,33 @@ func focusStyle(n float64) lipgloss.Style {
 	}
 }
 
+// focusStyle is ratingStyle with the padding table cells need.
+func focusStyle(n float64) lipgloss.Style {
+	if n <= 0 {
+		return tableCellStyle
+	}
+	return ratingStyle(n).Padding(0, 1)
+}
+
+// formatRating renders a 1-10 rating with one decimal.
+func formatRating(v float64) string {
+	return strconv.FormatFloat(v, 'f', 1, 64)
+}
+
 func formatFocus(f float64) string {
 	if f == math.Trunc(f) {
 		return strconv.Itoa(int(f))
 	}
-	return strconv.FormatFloat(f, 'f', 1, 64)
+	return formatRating(f)
+}
+
+// contentWidth is the usable text width, clamped to a readable range.
+func (m tuiModel) contentWidth() int {
+	w := 100
+	if m.width > 0 {
+		w = m.width - 2
+	}
+	return max(24, min(w, 120))
 }
 
 func truncate(s string, n int) string {

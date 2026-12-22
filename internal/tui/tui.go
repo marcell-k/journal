@@ -24,6 +24,7 @@ const (
 	modeForm        = "form"
 	modeStartProj   = "start_project"
 	modeBlockDetail = "block_detail"
+	modeSleepDetail = "sleep_detail"
 	modeConfirm     = "confirm_delete"
 	modeHelp        = "help"
 )
@@ -104,9 +105,9 @@ var (
 	tableCellStyle   = lipgloss.NewStyle().Padding(0, 1)
 	tableBorderStyle = lipgloss.NewStyle().Foreground(colBorder)
 	rowSelectedStyle = lipgloss.NewStyle().Padding(0, 1).Bold(true).Foreground(colGold)
-	focusHighStyle   = lipgloss.NewStyle().Padding(0, 1).Foreground(colGreen)
-	focusMidStyle    = lipgloss.NewStyle().Padding(0, 1).Foreground(colGold)
-	focusLowStyle    = lipgloss.NewStyle().Padding(0, 1).Foreground(colRed)
+	focusHighStyle   = lipgloss.NewStyle().Foreground(colGreen)
+	focusMidStyle    = lipgloss.NewStyle().Foreground(colGold)
+	focusLowStyle    = lipgloss.NewStyle().Foreground(colRed)
 
 	deepTypeStyle    = lipgloss.NewStyle().Foreground(colBlue)
 	shallowTypeStyle = lipgloss.NewStyle().Foreground(colGold)
@@ -223,6 +224,7 @@ type tuiSleep struct {
 	quality, feel float64
 	water         float64
 	notes         string
+	createdAt     string
 	hasWater      bool
 	missing       bool // placeholder for a day with no check-in (view only)
 }

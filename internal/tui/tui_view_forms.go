@@ -28,11 +28,7 @@ func (m tuiModel) viewForm() string {
 		if m.f.isNoteField(i) {
 			// Note fields get a multi-line box instead of an inline field.
 			fmt.Fprintf(&b, "%s%-*s\n", marker, labelWidth+1, label+":")
-			areaWidth := 60
-			if m.width > 0 {
-				areaWidth = m.width - 2
-			}
-			areaWidth = max(24, min(areaWidth, 120))
+			areaWidth := m.contentWidth()
 			b.WriteString(lipgloss.NewStyle().PaddingLeft(2).Render(
 				renderNotesArea(m.f.values[i], areaWidth, notesAreaLines, i == m.f.field, notePlaceholder(label))))
 			b.WriteString("\n")
@@ -283,6 +279,7 @@ func (m tuiModel) viewHelp() string {
 		}},
 		{"Wellness", []helpEntry{
 			{"↑/↓ or k/j", "move cursor"},
+			{"enter", "view checkin detail"},
 			{"n / u / d", "add / update / delete checkin"},
 		}},
 		{"Projects", []helpEntry{
