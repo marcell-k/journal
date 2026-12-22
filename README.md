@@ -30,7 +30,8 @@ later does not rewrite historical blocks.
 Run `journal tui` and you get a full dashboard — blocks, goals, sleep,
 projects, notes, and metrics, all in one screen. Tab between sections,
 `n` to create, `u` to update, `d` to delete, `enter` to view detail. Press
-`enter` on the Notes tab to open a project's notes in nvim.
+`enter` on the Notes tab to open a project's notes in nvim, or `ctrl+e` in any
+form to edit the focused note field in nvim.
 
 If you'd rather script things or run from a habit-tracking cronjob, every
 piece is also its own CLI command:

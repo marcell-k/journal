@@ -1,6 +1,9 @@
 package tui
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -123,6 +126,94 @@ func TestNoteFieldsRecognisedAcrossForms(t *testing.T) {
 	}
 	if !f.handleKey(tea.KeyMsg{Type: tea.KeyCtrlS}) {
 		t.Fatal("ctrl+s should submit from a note field")
+	}
+}
+
+func TestCtrlEEditsNoteFields(t *testing.T) {
+	for _, labels := range [][]string{blockUpdateFieldLabels, sleepFieldLabels, appendNoteFieldLabels} {
+		f := newForm("test", labels, nil)
+		f.field = len(labels) - 1
+		m := tuiModel{mode: modeForm, f: f}
+
+		next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
+		got, ok := next.(tuiModel)
+		if !ok {
+			t.Fatalf("Update returned %T, want tuiModel", next)
+		}
+		if cmd == nil {
+			t.Fatalf("ctrl+e on %q should open the editor", labels[f.field])
+		}
+		if got.mode != modeForm {
+			t.Fatalf("ctrl+e closed the form (mode %q)", got.mode)
+		}
+	}
+
+	// Outside a note field, ctrl+e does nothing.
+	m := tuiModel{mode: modeForm, f: newForm("test", blockUpdateFieldLabels, nil)}
+	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlE}); cmd != nil {
+		t.Fatal("ctrl+e outside a note field should be ignored")
+	}
+}
+
+func TestNoteFieldEditorMsg(t *testing.T) {
+	f := newForm("Update block", blockUpdateFieldLabels, nil)
+	idx := len(blockUpdateFieldLabels) - 1
+	f.values[idx] = "old"
+	m := tuiModel{mode: modeForm, f: f}
+
+	next, _ := m.Update(noteFieldEditorMsg{field: idx, text: "line one\r\nline two\n\n"})
+	got, ok := next.(tuiModel)
+	if !ok {
+		t.Fatalf("Update returned %T, want tuiModel", next)
+	}
+	if got.f.values[idx] != "line one\nline two" {
+		t.Fatalf("field = %q, want %q", got.f.values[idx], "line one\nline two")
+	}
+
+	// An editor error keeps the old value and surfaces in the footer.
+	next, _ = got.Update(noteFieldEditorMsg{field: idx, text: "ignored", err: errors.New("editor failed")})
+	got, ok = next.(tuiModel)
+	if !ok {
+		t.Fatalf("Update returned %T, want tuiModel", next)
+	}
+	if got.f.values[idx] != "line one\nline two" {
+		t.Fatalf("field after error = %q, want the previous value", got.f.values[idx])
+	}
+	if got.err == nil {
+		t.Fatal("editor error should be reported")
+	}
+}
+
+func TestReadNoteFieldFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "note.md")
+	if err := os.WriteFile(path, []byte("edited\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	msg, ok := readNoteFieldFile(2, path, nil).(noteFieldEditorMsg)
+	if !ok {
+		t.Fatalf("got %T, want noteFieldEditorMsg", msg)
+	}
+	if msg.field != 2 || msg.text != "edited\r\n" {
+		t.Fatalf("msg = %+v, want field 2 and the file contents", msg)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("temp file should be removed, stat err = %v", err)
+	}
+
+	// A failed editor run still removes the temp file and carries the error.
+	path = filepath.Join(t.TempDir(), "note.md")
+	if err := os.WriteFile(path, []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	msg, ok = readNoteFieldFile(0, path, errors.New("boom")).(noteFieldEditorMsg)
+	if !ok {
+		t.Fatalf("got %T, want noteFieldEditorMsg", msg)
+	}
+	if msg.err == nil || msg.text != "" {
+		t.Fatalf("msg = %+v, want the editor error and no text", msg)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("temp file should be removed, stat err = %v", err)
 	}
 }
 

@@ -167,6 +167,13 @@ func deleteLastWord(s string) string {
 	return ""
 }
 
+// normalizeNoteText cleans text returned by the external editor: CRLF becomes
+// LF and trailing newlines are dropped so edits don't accumulate blank lines.
+func normalizeNoteText(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	return strings.TrimRight(s, "\n")
+}
+
 var (
 	closeFieldLabels       = []string{"Done", "Not done", "Next step", "Files/links", "Focus (1-10)", "Tweak"}
 	appendNoteFieldLabels  = []string{"Note"}
@@ -276,6 +283,11 @@ func (m tuiModel) updateFormMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "ctrl+c":
 		return m, tea.Quit
+	case "ctrl+e":
+		if m.f.isNoteField(m.f.field) {
+			return m, editNoteField(m.f.field, m.f.values[m.f.field])
+		}
+		return m, nil
 	}
 
 	if m.f.handleKey(msg) {

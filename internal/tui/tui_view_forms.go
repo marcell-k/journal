@@ -291,6 +291,7 @@ func (m tuiModel) viewHelp() string {
 			{"ctrl+n / ctrl+b", "next / previous field"},
 			{"↑ / ↓", "cycle last 5 outcomes on Outcome, else move field"},
 			{"enter", "save on last field (newline in note fields)"},
+			{"ctrl+e", "edit note field in editor"},
 			{"ctrl+s", "save from a note field"},
 			{"h / l", "adjust water in Water (L) field"},
 			{"y / n", "confirm / cancel delete prompt"},

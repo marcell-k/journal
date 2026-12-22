@@ -26,6 +26,16 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.ncache.clear()
 		return m, nil
+	case noteFieldEditorMsg:
+		if msg.err != nil {
+			m.err = msg.err
+			return m, nil
+		}
+		m.err = nil
+		if msg.field >= 0 && msg.field < len(m.f.values) {
+			m.f.values[msg.field] = normalizeNoteText(msg.text)
+		}
+		return m, nil
 	case tickMsg:
 		// No-op besides re-scheduling: View() reads util.Now() directly,
 		// so simply causing a re-render every minute keeps the header live.

@@ -52,19 +52,69 @@ var tabNames = [tabCount]string{"Blocks", "Goals", "Wellness", "Projects", "Metr
 
 type notesEditorMsg struct{ err error }
 
+// editorCommand builds the configured editor invocation with args appended.
+func editorCommand(args ...string) *exec.Cmd {
+	parts := strings.Fields(notesEditor)
+	if len(parts) == 0 {
+		parts = []string{config.DefaultEditor}
+	}
+	return exec.Command(parts[0], append(parts[1:], args...)...)
+}
+
 func openNoteEditor(projectID int) tea.Cmd {
 	if err := os.MkdirAll(notesDir, 0o755); err != nil {
 		return func() tea.Msg { return notesEditorMsg{err: err} }
 	}
 	path := filepath.Join(notesDir, fmt.Sprintf("%d.md", projectID))
-	parts := strings.Fields(notesEditor)
-	if len(parts) == 0 {
-		parts = []string{config.DefaultEditor}
-	}
-	c := exec.Command(parts[0], append(parts[1:], path)...)
-	return tea.ExecProcess(c, func(err error) tea.Msg {
+	return tea.ExecProcess(editorCommand(path), func(err error) tea.Msg {
 		return notesEditorMsg{err: err}
 	})
+}
+
+// noteFieldEditorMsg carries a note field's contents back from the editor.
+type noteFieldEditorMsg struct {
+	field int
+	text  string
+	err   error
+}
+
+// editNoteField opens value in the configured editor and returns the edited
+// contents through noteFieldEditorMsg. The temp file is created lazily and
+// removed once it has been read back.
+func editNoteField(field int, value string) tea.Cmd {
+	return func() tea.Msg {
+		f, err := os.CreateTemp("", "journal-note-*.md")
+		if err != nil {
+			return noteFieldEditorMsg{field: field, err: err}
+		}
+		path := f.Name()
+		if _, err := f.WriteString(value); err != nil {
+			f.Close()
+			os.Remove(path)
+			return noteFieldEditorMsg{field: field, err: err}
+		}
+		if err := f.Close(); err != nil {
+			os.Remove(path)
+			return noteFieldEditorMsg{field: field, err: err}
+		}
+		return tea.ExecProcess(editorCommand(path), func(err error) tea.Msg {
+			return readNoteFieldFile(field, path, err)
+		})()
+	}
+}
+
+// readNoteFieldFile turns the editor run into a message, removing the temp
+// file afterwards whether or not the edit succeeded.
+func readNoteFieldFile(field int, path string, err error) tea.Msg {
+	defer os.Remove(path)
+	if err != nil {
+		return noteFieldEditorMsg{field: field, err: err}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return noteFieldEditorMsg{field: field, err: err}
+	}
+	return noteFieldEditorMsg{field: field, text: string(data)}
 }
 
 func hasNotes(projectID int) bool {
